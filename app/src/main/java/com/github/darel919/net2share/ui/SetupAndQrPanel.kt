@@ -12,7 +12,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material3.Card
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -42,30 +41,24 @@ internal fun SetupAndQrPanel(
     val setupUrl = snapshot.setup.setupUrl ?: snapshot.helpUrl.takeIf(String::isNotBlank)
     val observations = snapshot.setup.observations.takeIf { it.generation == snapshot.setup.generation }
     val copyText = rememberCopyAction()
+    var showObservations by remember(snapshot.sessionId) { mutableStateOf(false) }
     Card(modifier = Modifier.fillMaxWidth()) {
         Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            Text("Join and set up", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold)
+            Text("Connect a guest", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold)
+            Text(
+                "Join this Wi-Fi network, then use the PAC code for automatic proxy setup. Manual settings are below.",
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
             SetupAvailability(snapshot, setupAddressChanged)
             SessionQrSection(snapshot, setupUrl)
             snapshot.setup.pacUrl?.let { CopyButton("Copy PAC URL", "PAC URL", it, copyText) }
             PacToggle(snapshot.setup.pacEnabled, onPacEnabledChange)
-            WifiCredentials(snapshot)
             ManualProxySettings(snapshot, setupUrl, copyText)
-            SetupObservations(snapshot, observations)
-        }
-    }
-}
-
-@Composable
-internal fun SetupAgainPanel(onShowSetup: () -> Unit) {
-    Card(modifier = Modifier.fillMaxWidth()) {
-        Column(
-            modifier = Modifier.fillMaxWidth().padding(18.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp),
-        ) {
-            Text("Proxy in use", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
-            Text("Proxy activity was observed. Setup is collapsed and can be reopened any time.", style = MaterialTheme.typography.bodySmall)
-            OutlinedButton(onClick = onShowSetup, modifier = Modifier.fillMaxWidth()) { Text("Show setup again") }
+            TextButton(onClick = { showObservations = !showObservations }) {
+                Text(if (showObservations) "Hide setup activity" else "Show setup activity")
+            }
+            if (showObservations) SetupObservations(snapshot, observations)
         }
     }
 }
@@ -107,22 +100,6 @@ private fun PacToggle(enabled: Boolean, onChange: (Boolean) -> Unit) {
             )
         }
     }
-}
-
-@Composable
-private fun WifiCredentials(snapshot: HotspotSnapshot.Active) {
-    var revealPassword by remember(snapshot.sessionId) { mutableStateOf(false) }
-    Text("Network name", style = MaterialTheme.typography.titleSmall)
-    DetailLine("Wi-Fi name", snapshot.ssid)
-    DetailLine("Wi-Fi password", if (revealPassword) snapshot.passphrase else "••••••••••••••••")
-    TextButton(onClick = { revealPassword = !revealPassword }) {
-        Text(if (revealPassword) "Hide Wi-Fi password" else "Show Wi-Fi password")
-    }
-    Text(
-        "Android assigns the Wi-Fi credentials and may reuse them on some firmware. The proxy password and owner approval are renewed for each session.",
-        style = MaterialTheme.typography.bodySmall,
-        color = MaterialTheme.colorScheme.onSurfaceVariant,
-    )
 }
 
 @Composable

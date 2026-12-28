@@ -31,9 +31,17 @@ Network changes close the listener and all active streams and move the session t
 
 Explicit Stop publishes a short-lived `Finished` snapshot with byte estimates and elapsed time, then stops the foreground service. `Finished` has no hotspot reservation, listener, relays, credentials or wake lock. A new start replaces it with `Starting`; a clean service recreation returns to `Idle`.
 
+## Custom Wi-Fi settings handoff
+
+`HotspotHomeScreen` receives `hotspotSettings: HotspotSettings`, `customizationAvailability: HotspotCustomizationAvailability`, and `onHotspotSettingsChange: (HotspotSettings) -> Unit`. Its start callback is `(HotspotSettings, Long?, String?) -> Unit`. Keep edited settings in Activity state so they survive rotation and location or nearby-device permission prompts. The Activity passes settings to the service for one session; the passphrase is not written to preferences.
+
+`HotspotSettingsValidator.validate` accepts both values empty for Android-generated credentials, or a UTF-8 SSID of at most 32 bytes and an 8–63 printable ASCII passphrase. Custom configuration is available on API 36.1 and later when the B SDK extension is at least 1. API 31 continues to use Android-generated protected credentials. `HotspotCustomizationAvailability.explanation` supplies the device-neutral copy when customization is unavailable.
+
+The QR and visible Wi-Fi values still come from the actual `LocalOnlyHotspotReservation` configuration. Before a session starts over Wi-Fi, the service checks public STA+AP capability and records current Wi-Fi `Network` identities. A lost Wi-Fi identity aborts startup and releases the reservation. During sharing, the uplink monitor watches those identities, including a physical Wi-Fi network under a VPN when Android exposes it. Firmware can still reject concurrency or drop the association; the app does not toggle Wi-Fi or automatically switch the proxy to another network.
+
 ## Build pins
 
-The project uses Gradle 9.8.1, Android Gradle Plugin 9.4.1, Kotlin 2.5.0, Compose BOM 2026.06.01, Activity Compose 1.13.0, WorkManager 2.12.0, and compile SDK 36. minSdk and targetSdk remain 31 as required by the product specification. JDK 17 is required by the selected Android Gradle Plugin.
+The project uses Gradle 9.8.1, Android Gradle Plugin 9.4.1, Kotlin 2.5.0, Compose BOM 2026.06.01, Activity Compose 1.13.0, WorkManager 2.12.0, and compile SDK 36.1. minSdk and targetSdk remain 31 as required by the product specification. JDK 17 is required by the selected Android Gradle Plugin.
 
 ## Milestone-three evidence gaps
 

@@ -11,6 +11,7 @@ import android.location.LocationManager
 import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
 import android.net.Uri
+import android.os.Build
 import android.os.Bundle
 import android.os.IBinder
 import android.provider.Settings
@@ -20,6 +21,10 @@ import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts.CreateDocument
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.runtime.mutableStateOf
+import com.github.darel919.net2share.hotspot.HotspotCustomizationAvailability
+import com.github.darel919.net2share.hotspot.HotspotSettings
+import com.github.darel919.net2share.hotspot.HotspotSettingsValidation
+import com.github.darel919.net2share.hotspot.HotspotSettingsValidator
 import com.github.darel919.net2share.hotspot.HotspotSnapshot
 import com.github.darel919.net2share.hotspot.HotspotSnapshotObserver
 import com.github.darel919.net2share.hotspot.LocalOnlyHotspotService
@@ -44,10 +49,12 @@ class MainActivity : ComponentActivity() {
     private val notice = mutableStateOf<SetupNotice?>(null)
     private val keepScreenOn = mutableStateOf(false)
     private val idleUplinkLabel = mutableStateOf("Checking network")
+    private val hotspotSettings = mutableStateOf(HotspotSettings())
     private var hotspotService: LocalOnlyHotspotService? = null
     private var serviceBound = false
     private var selectedByteLimit: Long? = null
     private var selectedVerificationEndpoint: String? = null
+    private var selectedHotspotSettings = HotspotSettings()
     private var pendingDiagnosticsExport: String? = null
     private val quickSettingsRequestGate by lazy { QuickSettingsTileRequestGate(this) }
     private lateinit var updatePreferences: android.content.SharedPreferences
@@ -117,10 +124,31 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    private val nearbyWifiPermissionRequest = registerForActivityResult(
+        ActivityResultContracts.RequestPermission(),
+    ) { granted ->
+        if (granted) {
+            continueStartAfterPermission()
+        } else {
+            notice.value = SetupNotice(
+                title = "Nearby-device access required",
+                message = "Android needs nearby-device permission to apply a custom Wi-Fi name and password. Your entered values are still available in this screen.",
+                action = SetupNoticeAction.OpenAppSettings,
+            )
+        }
+    }
+
     private fun continueStartAfterPermission() {
         val setupNotice = missingPrerequisiteNotice()
         if (setupNotice != null) {
             notice.value = setupNotice
+            return
+        }
+        if (selectedHotspotSettings.customCredentialsRequested &&
+            HotspotCustomizationAvailability.current().available &&
+            checkSelfPermission(Manifest.permission.NEARBY_WIFI_DEVICES) != PackageManager.PERMISSION_GRANTED
+        ) {
+            nearbyWifiPermissionRequest.launch(Manifest.permission.NEARBY_WIFI_DEVICES)
             return
         }
         if (currentNetworkNeedsCostConsent()) {
@@ -142,6 +170,11 @@ class MainActivity : ComponentActivity() {
             null
         }
         selectedVerificationEndpoint = savedInstanceState?.getString(STATE_VERIFICATION_ENDPOINT)
+        hotspotSettings.value = HotspotSettings(
+            ssid = savedInstanceState?.getString(STATE_HOTSPOT_SSID).orEmpty(),
+            passphrase = savedInstanceState?.getString(STATE_HOTSPOT_PASSPHRASE).orEmpty(),
+        )
+        selectedHotspotSettings = hotspotSettings.value
         pendingDiagnosticsExport = savedInstanceState?.getString(STATE_DIAGNOSTICS_EXPORT)
         quickSettingsRequestGate.restore(savedInstanceState)
         updatePreferences = getSharedPreferences("release_updates", Context.MODE_PRIVATE)
@@ -156,7 +189,12 @@ class MainActivity : ComponentActivity() {
                     notice = notice.value,
                     keepScreenOn = keepScreenOn.value,
                     idleUplinkLabel = idleUplinkLabel.value,
-                    onStart = ::requestHotspotStart,
+                    hotspotSettings = hotspotSettings.value,
+                    customizationAvailability = HotspotCustomizationAvailability.current(),
+                    onHotspotSettingsChange = { hotspotSettings.value = it },
+                    onStart = { settings, byteLimit, verificationEndpoint ->
+                        requestHotspotStart(settings, byteLimit, verificationEndpoint)
+                    },
                     onStop = ::requestHotspotStop,
                     onApprove = ::approvePeer,
                     onReject = ::rejectPeer,
@@ -178,6 +216,8 @@ class MainActivity : ComponentActivity() {
         outState.putBoolean(STATE_HAS_BYTE_LIMIT, selectedByteLimit != null)
         selectedByteLimit?.let { outState.putLong(STATE_BYTE_LIMIT, it) }
         outState.putString(STATE_VERIFICATION_ENDPOINT, selectedVerificationEndpoint)
+        outState.putString(STATE_HOTSPOT_SSID, hotspotSettings.value.ssid)
+        outState.putString(STATE_HOTSPOT_PASSPHRASE, hotspotSettings.value.passphrase)
         outState.putString(STATE_DIAGNOSTICS_EXPORT, pendingDiagnosticsExport)
         quickSettingsRequestGate.save(outState)
         super.onSaveInstanceState(outState)
@@ -232,8 +272,13 @@ class MainActivity : ComponentActivity() {
         super.onStop()
     }
 
-    private fun requestHotspotStart(byteLimit: Long?, verificationEndpoint: String?) {
+    private fun requestHotspotStart(settings: HotspotSettings, byteLimit: Long?, verificationEndpoint: String?) {
         if (snapshot.value == HotspotSnapshot.Starting || snapshot.value is HotspotSnapshot.Active) return
+        val validation = HotspotSettingsValidator.validate(settings)
+        if (validation is HotspotSettingsValidation.Invalid) {
+            notice.value = SetupNotice("Check Wi-Fi details", validation.message)
+            return
+        }
         if (UpdateOperationGate.installPhase(this) != null) {
             notice.value = SetupNotice(
                 title = "Update installation is in progress",
@@ -241,6 +286,8 @@ class MainActivity : ComponentActivity() {
             )
             return
         }
+        selectedHotspotSettings = settings
+        hotspotSettings.value = settings
         selectedByteLimit = byteLimit
         selectedVerificationEndpoint = verificationEndpoint
         if (!hasPreciseLocationPermission()) {
@@ -269,12 +316,18 @@ class MainActivity : ComponentActivity() {
             return
         }
         try {
-            LocalOnlyHotspotService.start(this, allowMetered, selectedByteLimit, selectedVerificationEndpoint)
+            LocalOnlyHotspotService.start(
+                this,
+                selectedHotspotSettings,
+                allowMetered,
+                selectedByteLimit,
+                selectedVerificationEndpoint,
+            )
         } catch (failure: SecurityException) {
             UpdateOperationGate.cancelSessionStart(this)
             notice.value = SetupNotice(
                 title = "Permission changed",
-                message = "Android denied sharing startup. Check precise location and notification permissions, then retry.",
+                message = "Android denied sharing startup. Check precise location, nearby-device, and notification permissions, then retry.",
                 action = SetupNoticeAction.OpenAppSettings,
             )
         } catch (failure: IllegalStateException) {
@@ -338,7 +391,7 @@ class MainActivity : ComponentActivity() {
         if (currentSnapshot.hasStoppableSession) {
             requestHotspotStop()
         } else {
-            requestHotspotStart(byteLimit = null, verificationEndpoint = null)
+            requestHotspotStart(hotspotSettings.value, byteLimit = null, verificationEndpoint = null)
         }
     }
 
@@ -478,6 +531,8 @@ class MainActivity : ComponentActivity() {
         const val STATE_HAS_BYTE_LIMIT = "net2share.pending_start.has_byte_limit"
         const val STATE_BYTE_LIMIT = "net2share.pending_start.byte_limit"
         const val STATE_VERIFICATION_ENDPOINT = "net2share.pending_start.verification_endpoint"
+        const val STATE_HOTSPOT_SSID = "net2share.pending_start.hotspot_ssid"
+        const val STATE_HOTSPOT_PASSPHRASE = "net2share.pending_start.hotspot_passphrase"
         const val STATE_DIAGNOSTICS_EXPORT = "net2share.pending_diagnostics_export"
     }
 }

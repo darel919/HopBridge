@@ -6,7 +6,7 @@ net2share is an original Android app licensed under AGPL-3.0-only. It starts a p
 
 ## Build
 
-Use JDK 17 and Android SDK Platform 36. The project pins Gradle, Android Gradle Plugin, Kotlin, and AndroidX versions in the wrapper and version catalog. The first build downloads those artifacts from their configured upstream repositories.
+Use JDK 17 and Android SDK Platform 36.1. The project pins Gradle, Android Gradle Plugin, Kotlin, and AndroidX versions in the wrapper and version catalog. The first build downloads those artifacts from their configured upstream repositories.
 
 Run <code>./gradlew assembleDebug</code> to build the debug APK. Run <code>./gradlew installDebug</code> to install it on a connected Android 12 or newer device.
 

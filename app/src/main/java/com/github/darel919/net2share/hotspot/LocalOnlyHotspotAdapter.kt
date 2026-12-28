@@ -1,26 +1,45 @@
 package com.github.darel919.net2share.hotspot
 
 import android.net.wifi.SoftApConfiguration
+import android.net.wifi.WifiSsid
 import android.net.wifi.WifiManager
+import android.os.Build
+import android.os.ext.SdkExtensions
+import java.nio.charset.StandardCharsets
+import java.util.concurrent.Executor
 
 internal class LocalOnlyHotspotAdapter(
     private val wifiManager: WifiManager,
+    private val callbackExecutor: Executor,
 ) {
     private var requestGeneration = 0L
     private var reservation: WifiManager.LocalOnlyHotspotReservation? = null
     private var requesting = false
 
-    fun start(onEvent: (LocalHotspotEvent) -> Unit): Boolean {
+    fun start(
+        credentials: HotspotCredentials?,
+        onEvent: (LocalHotspotEvent) -> Unit,
+    ): Boolean {
         if (requesting || reservation != null) {
             return false
         }
 
         val requestId = ++requestGeneration
         requesting = true
+        val callback = callbackFor(requestId, credentials, onEvent)
         try {
-            wifiManager.startLocalOnlyHotspot(callbackFor(requestId, onEvent), null)
+            if (credentials == null) {
+                wifiManager.startLocalOnlyHotspot(callback, null)
+            } else {
+                val availability = HotspotCustomizationAvailability.current()
+                if (!availability.available || Build.VERSION.SDK_INT < Build.VERSION_CODES.BAKLAVA) {
+                    failRequest(requestId, onEvent, availability.explanation)
+                    return true
+                }
+                startCustomHotspot(credentials, callback)
+            }
         } catch (failure: SecurityException) {
-            failRequest(requestId, onEvent, "Location permission changed. Allow precise location, then try again.")
+            failRequest(requestId, onEvent, "Android denied hotspot startup. Check location and nearby-device permissions, then try again.")
         } catch (failure: RuntimeException) {
             failRequest(
                 requestId,
@@ -29,6 +48,22 @@ internal class LocalOnlyHotspotAdapter(
             )
         }
         return true
+    }
+
+    private fun startCustomHotspot(
+        credentials: HotspotCredentials,
+        callback: WifiManager.LocalOnlyHotspotCallback,
+    ) {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.BAKLAVA ||
+            SdkExtensions.getExtensionVersion(Build.VERSION_CODES.BAKLAVA) < 1
+        ) {
+            throw IllegalStateException(HotspotCustomizationAvailability.current().explanation)
+        }
+        val configuration = SoftApConfiguration.Builder()
+            .setWifiSsid(WifiSsid.fromBytes(credentials.ssid.toByteArray(StandardCharsets.UTF_8)))
+            .setPassphrase(credentials.passphrase, SoftApConfiguration.SECURITY_TYPE_WPA2_PSK)
+            .build()
+        wifiManager.startLocalOnlyHotspotWithConfiguration(configuration, callbackExecutor, callback)
     }
 
     fun stop(): String? {
@@ -41,11 +76,12 @@ internal class LocalOnlyHotspotAdapter(
 
     private fun callbackFor(
         requestId: Long,
+        requestedCredentials: HotspotCredentials?,
         onEvent: (LocalHotspotEvent) -> Unit,
     ): WifiManager.LocalOnlyHotspotCallback =
         object : WifiManager.LocalOnlyHotspotCallback() {
             override fun onStarted(startedReservation: WifiManager.LocalOnlyHotspotReservation) {
-                acceptReservation(requestId, startedReservation, onEvent)
+                acceptReservation(requestId, startedReservation, requestedCredentials, onEvent)
             }
 
             override fun onStopped() {
@@ -69,6 +105,7 @@ internal class LocalOnlyHotspotAdapter(
     private fun acceptReservation(
         requestId: Long,
         startedReservation: WifiManager.LocalOnlyHotspotReservation,
+        requestedCredentials: HotspotCredentials?,
         onEvent: (LocalHotspotEvent) -> Unit,
     ) {
         if (requestId != requestGeneration || !requesting) {
@@ -89,6 +126,12 @@ internal class LocalOnlyHotspotAdapter(
         val ssid = configuration.ssid?.takeIf(String::isNotBlank)
         if (configuration.securityType == SoftApConfiguration.SECURITY_TYPE_OPEN || passphrase == null || ssid == null) {
             failAndRelease(onEvent, "Android did not provide a protected Wi-Fi network.")
+            return
+        }
+        if (requestedCredentials != null &&
+            (ssid != requestedCredentials.ssid || passphrase != requestedCredentials.passphrase)
+        ) {
+            failAndRelease(onEvent, "Android did not apply the requested Wi-Fi name and password. The hotspot was released.")
             return
         }
 

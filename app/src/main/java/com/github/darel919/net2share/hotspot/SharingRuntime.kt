@@ -1,6 +1,7 @@
 package com.github.darel919.net2share.hotspot
 
 import android.net.ConnectivityManager
+import android.net.Network
 import android.os.Handler
 import com.github.darel919.net2share.proxy.AndroidOutboundNetwork
 import com.github.darel919.net2share.proxy.DEFAULT_PROXY_PORT
@@ -57,6 +58,7 @@ internal class SharingRuntime(
         binding: HotspotInterfaceBinding,
         localAddresses: Set<java.net.InetAddress>,
         uplink: UplinkSelection,
+        requiredWifiNetworks: Set<Network>,
         allowMetered: Boolean,
         byteLimit: Long?,
         verificationEndpoint: String?,
@@ -73,7 +75,7 @@ internal class SharingRuntime(
         limitReachedBeforePause = false
         lastExternalAddress = null
         externalObservation = null
-        return startProxy(uplink, allowMetered)
+        return startProxy(uplink, requiredWifiNetworks, allowMetered)
     }
 
     fun startLocalSetupOnly(
@@ -126,10 +128,11 @@ internal class SharingRuntime(
     fun resume(
         sessionId: Long,
         uplink: UplinkSelection,
+        requiredWifiNetworks: Set<Network>,
         allowMetered: Boolean,
     ): Result<RuntimeReady> {
         this.sessionId = sessionId
-        return startProxy(uplink, allowMetered)
+        return startProxy(uplink, requiredWifiNetworks, allowMetered)
     }
 
     fun approvePendingPeer(): Boolean = proxy?.approvePendingPeer() == true
@@ -204,6 +207,7 @@ internal class SharingRuntime(
 
     private fun startProxy(
         uplink: UplinkSelection,
+        requiredWifiNetworks: Set<Network>,
         allowMetered: Boolean,
     ): Result<RuntimeReady> {
         val currentBinding = binding ?: return Result.failure(IllegalStateException("The hotspot interface is unavailable."))
@@ -240,11 +244,12 @@ internal class SharingRuntime(
         }
         uplinkMonitor?.close()
         val monitorSessionId = sessionId
-        uplinkMonitor = DefaultUplinkMonitor(connectivityManager, uplink.network, allowMetered) { message ->
+        uplinkMonitor = DefaultUplinkMonitor(connectivityManager, uplink.network, requiredWifiNetworks, allowMetered) { change ->
             diagnostics.record("upstream_changed")
             nextProxy.stopForwarding()
             updateProxyReadiness(monitorSessionId, nextProxy)
-            callbackHandler.post { onEvent(monitorSessionId, ProxyEvent.UpstreamChanged(message), message) }
+            val event = ProxyEvent.UpstreamChanged(change.message, change.wifiAssociationLost)
+            callbackHandler.post { onEvent(monitorSessionId, event, change.message) }
         }.also { monitor ->
             runCatching { monitor.start() }.onFailure {
                 monitor.close()

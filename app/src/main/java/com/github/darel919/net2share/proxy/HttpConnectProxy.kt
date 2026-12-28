@@ -27,7 +27,7 @@ internal sealed interface ProxyEvent {
     data object ExternalObservationChanged : ProxyEvent
     data object ExternalAddressChanged : ProxyEvent
     data object ExternalProbeFailed : ProxyEvent
-    data class UpstreamChanged(val reason: String) : ProxyEvent
+    data class UpstreamChanged(val reason: String, val wifiAssociationLost: Boolean = false) : ProxyEvent
 }
 
 internal data class ProxySnapshot(

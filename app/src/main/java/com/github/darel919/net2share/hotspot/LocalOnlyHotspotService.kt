@@ -22,6 +22,7 @@ import android.util.Log
 import com.github.darel919.net2share.MainActivity
 import com.github.darel919.net2share.R
 import com.github.darel919.net2share.update.UpdateOperationGate
+import java.util.concurrent.Executor
 
 class LocalOnlyHotspotService : Service() {
     private val binder = HotspotBinder()
@@ -43,7 +44,14 @@ class LocalOnlyHotspotService : Service() {
         super.onCreate()
         val connectivityManager = checkNotNull(getSystemService(ConnectivityManager::class.java))
         val wifiManager = checkNotNull(getSystemService(WifiManager::class.java))
-        session = LocalOnlyHotspotSession(LocalOnlyHotspotAdapter(wifiManager), connectivityManager, mainHandler, ::onSnapshotChanged)
+        val callbackExecutor = Executor { command -> mainHandler.post(command) }
+        session = LocalOnlyHotspotSession(
+            LocalOnlyHotspotAdapter(wifiManager, callbackExecutor),
+            wifiManager,
+            connectivityManager,
+            mainHandler,
+            ::onSnapshotChanged,
+        )
         val interrupted = getSharedPreferences(PREFERENCES, Context.MODE_PRIVATE).getBoolean(KEY_UNCLEAN_EXIT, false)
         if (interrupted) {
             getSharedPreferences(PREFERENCES, Context.MODE_PRIVATE).edit().putBoolean(KEY_UNCLEAN_EXIT, false).commit()
@@ -61,6 +69,10 @@ class LocalOnlyHotspotService : Service() {
                 intent.getBooleanExtra(EXTRA_ALLOW_METERED, false),
                 intent.getLongExtra(EXTRA_BYTE_LIMIT, 0L).takeIf { it > 0L },
                 intent.getStringExtra(EXTRA_VERIFICATION_ENDPOINT),
+                HotspotSettings(
+                    intent.getStringExtra(EXTRA_SSID).orEmpty(),
+                    intent.getStringExtra(EXTRA_PASSPHRASE).orEmpty(),
+                ),
             )
             ACTION_STOP -> stopHotspotSession()
             else -> stopSelf(startId)
@@ -129,7 +141,12 @@ class LocalOnlyHotspotService : Service() {
         super.onDestroy()
     }
 
-    private fun startHotspotSession(allowMetered: Boolean, byteLimit: Long?, verificationEndpoint: String?) {
+    private fun startHotspotSession(
+        allowMetered: Boolean,
+        byteLimit: Long?,
+        verificationEndpoint: String?,
+        settings: HotspotSettings,
+    ) {
         if (UpdateOperationGate.installPhase(this) != null) return
         if (publishedSnapshot == HotspotSnapshot.Starting || publishedSnapshot is HotspotSnapshot.Active) return
         if (!ensureWakeLease()) {
@@ -150,10 +167,10 @@ class LocalOnlyHotspotService : Service() {
             session.failBeforeStart("Android could not show the sharing notification. Enable notifications and retry.")
             return
         }
-        session.start(prerequisiteFailure(), allowMetered, byteLimit, verificationEndpoint, isPacEnabled())
+        session.start(prerequisiteFailure(settings), settings, allowMetered, byteLimit, verificationEndpoint, isPacEnabled())
     }
 
-    private fun prerequisiteFailure(): String? {
+    private fun prerequisiteFailure(settings: HotspotSettings): String? {
         if (checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) != PackageManager.PERMISSION_GRANTED) {
             return "Allow precise location permission before starting the local-only hotspot."
         }
@@ -165,6 +182,11 @@ class LocalOnlyHotspotService : Service() {
         }
         if (!checkNotNull(getSystemService(NotificationManager::class.java)).areNotificationsEnabled()) {
             return "Enable net2share notifications so the hotspot can be stopped from its notification."
+        }
+        if (settings.customCredentialsRequested && HotspotCustomizationAvailability.current().available &&
+            checkSelfPermission(Manifest.permission.NEARBY_WIFI_DEVICES) != PackageManager.PERMISSION_GRANTED
+        ) {
+            return "Allow nearby-device access before applying a custom Wi-Fi name and password."
         }
         return null
     }
@@ -305,6 +327,8 @@ class LocalOnlyHotspotService : Service() {
         private const val EXTRA_ALLOW_METERED = "com.github.darel919.net2share.extra.ALLOW_METERED"
         private const val EXTRA_BYTE_LIMIT = "com.github.darel919.net2share.extra.BYTE_LIMIT"
         private const val EXTRA_VERIFICATION_ENDPOINT = "com.github.darel919.net2share.extra.VERIFICATION_ENDPOINT"
+        private const val EXTRA_SSID = "com.github.darel919.net2share.extra.HOTSPOT_SSID"
+        private const val EXTRA_PASSPHRASE = "com.github.darel919.net2share.extra.HOTSPOT_PASSPHRASE"
         private const val NOTIFICATION_CHANNEL_ID = "sharing_session"
         private const val NOTIFICATION_ID = 1
         private const val STOP_REQUEST_CODE = 1
@@ -327,12 +351,20 @@ class LocalOnlyHotspotService : Service() {
             checkNotNull(context.getSystemService(NotificationManager::class.java)).createNotificationChannel(channel)
         }
 
-        fun start(context: Context, allowMetered: Boolean, byteLimit: Long?, verificationEndpoint: String?) {
+        internal fun start(
+            context: Context,
+            settings: HotspotSettings = HotspotSettings(),
+            allowMetered: Boolean,
+            byteLimit: Long?,
+            verificationEndpoint: String?,
+        ) {
             val intent = Intent(context, LocalOnlyHotspotService::class.java)
                     .setAction(ACTION_START)
                     .putExtra(EXTRA_ALLOW_METERED, allowMetered)
                     .putExtra(EXTRA_BYTE_LIMIT, byteLimit ?: 0L)
             if (verificationEndpoint != null) intent.putExtra(EXTRA_VERIFICATION_ENDPOINT, verificationEndpoint)
+            if (settings.ssid.isNotEmpty()) intent.putExtra(EXTRA_SSID, settings.ssid)
+            if (settings.passphrase.isNotEmpty()) intent.putExtra(EXTRA_PASSPHRASE, settings.passphrase)
             context.startForegroundService(intent)
         }
 
