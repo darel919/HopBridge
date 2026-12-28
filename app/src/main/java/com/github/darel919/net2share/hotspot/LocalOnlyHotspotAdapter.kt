@@ -36,7 +36,11 @@ internal class LocalOnlyHotspotAdapter(
                     failRequest(requestId, onEvent, availability.explanation)
                     return true
                 }
-                startCustomHotspot(credentials, callback)
+                wifiManager.startLocalOnlyHotspotWithConfiguration(
+                    customConfiguration(credentials),
+                    callbackExecutor,
+                    callback,
+                )
             }
         } catch (failure: SecurityException) {
             failRequest(requestId, onEvent, "Android denied hotspot startup. Check location and nearby-device permissions, then try again.")
@@ -50,20 +54,16 @@ internal class LocalOnlyHotspotAdapter(
         return true
     }
 
-    private fun startCustomHotspot(
-        credentials: HotspotCredentials,
-        callback: WifiManager.LocalOnlyHotspotCallback,
-    ) {
+    private fun customConfiguration(credentials: HotspotCredentials): SoftApConfiguration {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.BAKLAVA ||
             SdkExtensions.getExtensionVersion(Build.VERSION_CODES.BAKLAVA) < 1
         ) {
             throw IllegalStateException(HotspotCustomizationAvailability.current().explanation)
         }
-        val configuration = SoftApConfiguration.Builder()
+        return SoftApConfiguration.Builder()
             .setWifiSsid(WifiSsid.fromBytes(credentials.ssid.toByteArray(StandardCharsets.UTF_8)))
             .setPassphrase(credentials.passphrase, SoftApConfiguration.SECURITY_TYPE_WPA2_PSK)
             .build()
-        wifiManager.startLocalOnlyHotspotWithConfiguration(configuration, callbackExecutor, callback)
     }
 
     fun stop(): String? {
