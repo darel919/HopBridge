@@ -6,6 +6,8 @@ The Android updater and GitHub release workflow are implemented in this checkout
 
 The workflow writes to GitHub Releases only after the matching pushed SHA passes its release checks. The release-build job is restricted to pushes on the canonical repository and uses the `android-release` environment. Pull requests run unsigned verification without that environment. The publishing job alone receives `contents: write`.
 
+The app keeps target SDK 31 for its baseline support and distributes signed APKs through GitHub Releases, outside Google Play. `ExpiredTargetSdkVersion` remains visible as a lint warning; other lint errors still fail the build.
+
 ## One-time GitHub provisioning
 
 Protect `main` and changes to `.github/workflows/release.yml`. Add the `android-release` environment, limit it to the `main` branch, and leave required reviewers empty so a passing push can publish automatically. Put signing secrets in this environment. The two public verification values are repository or environment variables; they are not private material.

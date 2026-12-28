@@ -36,6 +36,10 @@ android {
         buildConfigField("String", "ANDROID_SIGNER_CERT_SHA256", "\"${releaseSignerFingerprint}\"")
     }
 
+    lint {
+        warning += "ExpiredTargetSdkVersion"
+    }
+
     buildFeatures {
         compose = true
         buildConfig = true
