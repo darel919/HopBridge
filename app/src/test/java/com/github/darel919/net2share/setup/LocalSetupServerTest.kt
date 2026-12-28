@@ -73,11 +73,13 @@ class LocalSetupServerTest {
 
     @Test
     fun closeStopsTheListenerAndIsSafeToRepeat() {
-        fixture().use { fixture ->
+        fixture(runHealthCheck = false).use { fixture ->
+            assertTrue(fixture.server.isReady())
             fixture.server.close()
             fixture.server.close()
             val failure = runCatching { request(fixture.port, "GET / HTTP/1.1") }.exceptionOrNull()
 
+            assertFalse(fixture.server.isReady())
             assertTrue(failure is IOException)
         }
     }
@@ -155,7 +157,7 @@ class LocalSetupServerTest {
             assertTrue(body.contains("<html lang=\"id\">"))
             assertTrue(body.contains("Pengaturan otomatis"))
             assertTrue(body.contains("HTTP 407"))
-            assertTrue(body.contains("Proxy-Authenticate: Basic realm=\"net2share\""))
+            assertTrue(body.contains("Proxy-Authenticate: Basic realm=&quot;net2share&quot;"))
             assertTrue(body.contains("name=\"platform\""))
             assertTrue(body.contains("readonly"))
             assertFalse(body.contains("<script"))
@@ -211,13 +213,15 @@ class LocalSetupServerTest {
     private fun fixture(
         renderer: GuestSetupPageRenderer = ExistingGuestSetupPageRenderer,
         onObservation: (Long) -> Unit = {},
-    ): Fixture = fixture(loopbackBinding(), 8080, renderer, onObservation)
+        runHealthCheck: Boolean = true,
+    ): Fixture = fixture(loopbackBinding(), 8080, renderer, onObservation, runHealthCheck)
 
     private fun fixture(
         binding: HotspotInterfaceBinding,
         proxyPort: Int,
         renderer: GuestSetupPageRenderer = ExistingGuestSetupPageRenderer,
         onObservation: (Long) -> Unit = {},
+        runHealthCheck: Boolean = true,
     ): Fixture {
         val server = LocalSetupServer(binding, renderer, preferredPort = 0, onObservation = onObservation)
         val setupPort = server.bind()
@@ -234,7 +238,7 @@ class LocalSetupServerTest {
             ),
         ) { 100L }
         server.start(state)
-        assertTrue(server.healthCheck())
+        if (runHealthCheck) assertTrue(server.healthCheck())
         return Fixture(binding, setupPort.number, server, state)
     }
 
