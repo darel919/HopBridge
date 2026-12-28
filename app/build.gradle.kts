@@ -22,7 +22,7 @@ val releaseKeyPassword = providers.environmentVariable("ANDROID_SIGNING_KEY_PASS
 
 android {
     namespace = "com.github.darel919.net2share"
-    compileSdk = 37
+    compileSdk = 36
 
     defaultConfig {
         applicationId = "com.github.darel919.net2share"

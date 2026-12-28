@@ -9,8 +9,8 @@ Original net2share source is licensed under AGPL-3.0-only. Third-party app and l
 | Android Gradle Plugin | 9.6.0 | Android build and packaging | Apache-2.0 |
 | Kotlin Gradle and Compose plugins | 2.5.0 | Kotlin compilation and Compose compiler | Apache-2.0 |
 | Kotlin Standard Library | 2.5.0 | Kotlin runtime | Apache-2.0 |
-| Jetpack Compose BOM and Material 3 | 2026.12.00; Material 3 1.5.0 | Native UI | Apache-2.0 |
-| Jetpack Compose runtime, UI, foundation, and animation modules | Selected by Compose BOM 2026.12.00 | Compose runtime dependencies | Apache-2.0 |
+| Jetpack Compose BOM and Material 3 | 2026.06.01; Material 3 1.4.0 | Native UI | Apache-2.0 |
+| Jetpack Compose runtime, UI, foundation, and animation modules | Selected by Compose BOM 2026.06.01 | Compose runtime dependencies | Apache-2.0 |
 | AndroidX Activity Compose | 1.13.0 | Activity and Compose integration | Apache-2.0 |
 | AndroidX WorkManager | 2.12.0 | Periodic and constrained GitHub release checks and downloads | Apache-2.0 |
 | ZXing Core | 3.5.3 | On-device Wi-Fi and local help QR generation | Apache-2.0 |
