@@ -32,6 +32,8 @@ internal data class HotspotCustomizationAvailability(
     val explanation: String,
 ) {
     companion object {
+        private const val CUSTOM_CREDENTIALS_EXTENSION = 1
+
         fun current(): HotspotCustomizationAvailability = forPlatform(
             Build.VERSION.SDK_INT,
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.BAKLAVA) {
@@ -112,5 +114,4 @@ internal object HotspotSettingsValidator {
     private const val MAX_PASSPHRASE_BYTES = 63
     private const val MIN_PRINTABLE_ASCII = 0x20
     private const val MAX_PRINTABLE_ASCII = 0x7e
-    private const val CUSTOM_CREDENTIALS_EXTENSION = 1
 }
