@@ -1,7 +1,6 @@
 package com.github.darel919.net2share.hotspot
 
 import android.os.Build
-import android.os.ext.SdkExtensions
 import java.nio.charset.StandardCharsets
 
 internal data class HotspotSettings(
@@ -32,19 +31,12 @@ internal data class HotspotCustomizationAvailability(
     val explanation: String,
 ) {
     companion object {
-        private const val CUSTOM_CREDENTIALS_EXTENSION = 1
-
         fun current(): HotspotCustomizationAvailability = forPlatform(
-            Build.VERSION.SDK_INT,
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.BAKLAVA) {
-                SdkExtensions.getExtensionVersion(Build.VERSION_CODES.BAKLAVA)
-            } else {
-                0
-            },
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.BAKLAVA) Build.VERSION.SDK_INT_FULL else 0,
         )
 
-        fun forPlatform(apiLevel: Int, baklavaExtension: Int): HotspotCustomizationAvailability {
-            val available = apiLevel >= Build.VERSION_CODES.BAKLAVA && baklavaExtension >= CUSTOM_CREDENTIALS_EXTENSION
+        fun forPlatform(fullSdkVersion: Int): HotspotCustomizationAvailability {
+            val available = fullSdkVersion >= Build.VERSION_CODES_FULL.BAKLAVA_1
             return HotspotCustomizationAvailability(
                 available = available,
                 explanation = if (available) {

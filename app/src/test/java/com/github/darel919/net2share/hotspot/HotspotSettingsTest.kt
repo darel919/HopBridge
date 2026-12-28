@@ -19,10 +19,10 @@ class HotspotSettingsTest {
             HotspotSettingsValidation.Invalid("Enter both a Wi-Fi name and password, or clear both to use Android's credentials."),
             HotspotSettingsValidator.validate(HotspotSettings(ssid = "net2share")),
         )
-        assertEquals(false, HotspotCustomizationAvailability.forPlatform(31, 0).available)
-        assertEquals(false, HotspotCustomizationAvailability.forPlatform(35, 1).available)
-        assertEquals(false, HotspotCustomizationAvailability.forPlatform(36, 0).available)
-        assertEquals(true, HotspotCustomizationAvailability.forPlatform(36, 1).available)
+        assertEquals(false, HotspotCustomizationAvailability.forPlatform(0).available)
+        assertEquals(false, HotspotCustomizationAvailability.forPlatform(3_500_001).available)
+        assertEquals(false, HotspotCustomizationAvailability.forPlatform(3_600_000).available)
+        assertEquals(true, HotspotCustomizationAvailability.forPlatform(3_600_001).available)
     }
 
     @Test

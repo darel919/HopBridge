@@ -4,7 +4,6 @@ import android.net.wifi.SoftApConfiguration
 import android.net.wifi.WifiSsid
 import android.net.wifi.WifiManager
 import android.os.Build
-import android.os.ext.SdkExtensions
 import java.nio.charset.StandardCharsets
 import java.util.concurrent.Executor
 
@@ -56,7 +55,7 @@ internal class LocalOnlyHotspotAdapter(
 
     private fun customConfiguration(credentials: HotspotCredentials): SoftApConfiguration {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.BAKLAVA ||
-            SdkExtensions.getExtensionVersion(Build.VERSION_CODES.BAKLAVA) < 1
+            Build.VERSION.SDK_INT_FULL < Build.VERSION_CODES_FULL.BAKLAVA_1
         ) {
             throw IllegalStateException(HotspotCustomizationAvailability.current().explanation)
         }
