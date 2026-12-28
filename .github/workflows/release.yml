@@ -121,7 +121,8 @@ jobs:
           printf '%s' "$badging" | grep -F "name='com.github.darel919.net2share'"
           printf '%s' "$badging" | grep -F "versionCode='$RELEASE_VERSION_CODE'"
           printf '%s' "$badging" | grep -F "versionName='$RELEASE_VERSION_NAME'"
-          printf '%s' "$badging" | grep -F "sdkVersion:'31' targetSdkVersion:'31'"
+          printf '%s\n' "$badging" | grep -Fx "sdkVersion:'31'"
+          printf '%s\n' "$badging" | grep -Fx "targetSdkVersion:'31'"
           echo "RELEASE_APK=$release_apk" >> "$GITHUB_ENV"
       - name: Download the latest lower signed release for upgrade testing
         id: previous
