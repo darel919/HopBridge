@@ -95,9 +95,9 @@ class GitHubApi:
             raise RuntimeError(f"Release asset {name} has an unexpected size.")
         return payload
 
-    def upload_asset(self, release, path):
+    def upload_asset(self, release, name, content):
         upload_url = release["upload_url"].split("{", 1)[0]
-        url = f"{upload_url}?{urllib.parse.urlencode({'name': path.name})}"
+        url = f"{upload_url}?{urllib.parse.urlencode({'name': name})}"
         parsed = urllib.parse.urlparse(url)
         if (
             parsed.scheme != "https"
@@ -115,13 +115,13 @@ class GitHubApi:
             "User-Agent": "net2share-release-workflow",
             "X-GitHub-Api-Version": "2022-11-28",
         }
-        request = urllib.request.Request(url, data=path.read_bytes(), headers=headers, method="POST")
+        request = urllib.request.Request(url, data=content, headers=headers, method="POST")
         try:
             with NO_REDIRECT_OPENER.open(request, timeout=120) as response:
                 return json.loads(response.read())
         except urllib.error.HTTPError as failure:
             details = failure.read(4096).decode("utf-8", errors="replace")
-            raise RuntimeError(f"Uploading {path.name} failed with HTTP {failure.code}: {details}") from failure
+            raise RuntimeError(f"Uploading {name} failed with HTTP {failure.code}: {details}") from failure
 
 
 def read_manifest(manifest_bytes, signature_text, public_key_bytes):
@@ -286,12 +286,7 @@ def ensure_draft_assets(api, release, expected_assets):
             if remote == content:
                 continue
             api.request("DELETE", asset["url"])
-        temporary_path = pathlib.Path(tempfile.gettempdir()) / f"net2share-upload-{os.getpid()}-{name}"
-        temporary_path.write_bytes(content)
-        try:
-            api.upload_asset(release, temporary_path)
-        finally:
-            temporary_path.unlink(missing_ok=True)
+        api.upload_asset(release, name, content)
         release = api.json("GET", f"/repos/{REPOSITORY}/releases/{release['id']}")
     return api.json("GET", f"/repos/{REPOSITORY}/releases/{release['id']}")
 
