@@ -4,9 +4,9 @@ net2share provides protected local Wi-Fi and an explicit HTTP proxy. Joining Wi-
 
 Before changing settings, record the current proxy choice and values. Keep the device on the protected Wi-Fi while using the local address. Do not use this proxy for confidential traffic on an untrusted network.
 
-## Automatic setup
+## Recommended setup with PAC
 
-When enabled on the tablet, the local setup page shows a PAC URL. Enter it in the client’s automatic proxy configuration or setup-script field when that field is available. A PAC file chooses a proxy for a request; it does not include the proxy password and does not configure every application.
+Start with automatic proxy configuration on clients that support it. Copy the PAC URL from the local setup page and paste it into the client’s automatic proxy configuration or setup-script field. A PAC file chooses a proxy for a request; it does not include the proxy password and does not configure every application.
 
 For a missing or invalid credential, the proxy responds with HTTP 407 and `Proxy-Authenticate: Basic realm="net2share"`. When asked, use username `net2share` and the session password shown on the tablet. Some clients do not answer a Basic challenge while using PAC. If the PAC mode does not show an authentication prompt, try the client’s manual proxy mode. Manual mode still requires Basic challenge support. If the client cannot answer that challenge, it cannot use this proxy. PAC and challenge support have not been verified on the listed client families.
 
@@ -16,7 +16,7 @@ For a missing or invalid credential, the proxy responds with HTTP 407 and `Proxy
 4. Save the PAC URL where available, then open a fresh HTTPS page. The tablet may ask its owner to approve the first eligible proxy request.
 5. If the client has no PAC field or makes no proxy request, use the manual values below. A PAC download does not mean the client saved or used the script.
 
-## Manual setup
+## Manual fallback
 
 Manual mode is available when PAC is missing, blocked, ignored, or does not handle the authentication challenge. It does not remove the authentication requirement.
 

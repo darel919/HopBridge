@@ -2,11 +2,11 @@
 
 # net2share
 
-net2share is an original Android app licensed under AGPL-3.0-only. It starts a protected Android local-only hotspot and exposes a manually configured HTTP CONNECT proxy on a verified local interface. One client can be approved per session. Tailscale remains external to net2share.
+net2share is an original Android app licensed under AGPL-3.0-only. It starts a protected Android local-only hotspot and lets guests set up an authenticated HTTP CONNECT proxy by pasting one Proxy Auto-Configuration (PAC) URL. One client can be approved per session. Tailscale remains external to net2share.
 
 ## Build
 
-Use JDK 17 and Android SDK Platform 37. The project pins Gradle, Android Gradle Plugin, Kotlin, and AndroidX versions in the wrapper and version catalog. The first build downloads those artifacts from their configured upstream repositories.
+Use JDK 17 and Android SDK Platform 36. The project pins Gradle, Android Gradle Plugin, Kotlin, and AndroidX versions in the wrapper and version catalog. The first build downloads those artifacts from their configured upstream repositories.
 
 Run <code>./gradlew assembleDebug</code> to build the debug APK. Run <code>./gradlew installDebug</code> to install it on a connected Android 12 or newer device.
 
@@ -18,7 +18,7 @@ After installing net2share, open Android's Quick Settings tile editor and add **
 
 ## Sharing boundary
 
-Clients must configure an explicit authenticated HTTP proxy. The local offline setup page offers PAC and manual guidance, but PAC behavior and client HTTP Basic challenge support have not been verified on any client family. net2share supports CONNECT to public HTTPS destinations on port 443 and does not inspect TLS. It does not support UDP, QUIC, raw IP forwarding, SOCKS, WPAD, or apps that ignore proxy settings. The app monitors the current Android network and pauses when it detects a change; it cannot prove or enforce a particular VPN exit.
+Join the hotspot, scan the setup QR code, and copy the PAC URL into the device’s automatic proxy settings. The offline setup page also shows manual host and port settings for clients that cannot use PAC. PAC and proxy authentication compatibility still need device testing. net2share supports CONNECT to public HTTPS destinations on port 443 and does not inspect TLS. It does not support UDP, QUIC, raw IP forwarding, SOCKS, WPAD, or apps that ignore proxy settings. The app monitors the current Android network and pauses when it detects a change; it cannot prove or enforce a particular VPN exit.
 
 The proxy is fail-closed if Android does not expose exactly one distinct local hotspot address. An app-generated session password and an owner approval are required before an outbound connection is attempted. An optional operator-controlled HTTPS probe can observe one source address and gate proxy traffic on a fresh response; it does not enforce a VPN exit or prevent changes between checks. Stop sharing from the app or ongoing notification. Client proxy settings can persist after disconnect; use the [client setup guide](docs/client-setup.md) and [rollback guide](docs/client-rollback.md).
 
