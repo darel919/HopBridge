@@ -5,7 +5,6 @@ import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
-import android.app.PowerManager
 import android.app.Service
 import android.content.Context
 import android.content.Intent
@@ -18,6 +17,7 @@ import android.os.Binder
 import android.os.Handler
 import android.os.IBinder
 import android.os.Looper
+import android.os.PowerManager
 import android.util.Log
 import com.github.darel919.net2share.MainActivity
 import com.github.darel919.net2share.R
@@ -68,14 +68,14 @@ class LocalOnlyHotspotService : Service() {
         return START_NOT_STICKY
     }
 
-    fun addObserver(observer: HotspotSnapshotObserver) {
+    internal fun addObserver(observer: HotspotSnapshotObserver) {
         observers += observer
         observer(publishedSnapshot)
     }
 
     internal fun snapshot(): HotspotSnapshot = publishedSnapshot
 
-    fun removeObserver(observer: HotspotSnapshotObserver) {
+    internal fun removeObserver(observer: HotspotSnapshotObserver) {
         observers -= observer
     }
 
@@ -196,8 +196,7 @@ class LocalOnlyHotspotService : Service() {
 
     private fun refreshSession() {
         if (publishedSnapshot is HotspotSnapshot.Active) {
-            session.refresh()
-            mainHandler.postDelayed(refreshTask, REFRESH_INTERVAL_MILLIS)
+            session.refresh(sampleBandwidth = true)
         }
     }
 

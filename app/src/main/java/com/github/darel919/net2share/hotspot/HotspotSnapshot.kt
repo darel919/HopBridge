@@ -29,6 +29,8 @@ internal sealed interface HotspotSnapshot {
         val activeStreams: Int,
         val bytesToInternet: Long,
         val bytesFromInternet: Long,
+        val downloadBytesPerSecond: Double,
+        val uploadBytesPerSecond: Double,
         val elapsedMillis: Long,
         val uplinkLabel: String,
         val metered: Boolean,
@@ -80,7 +82,7 @@ internal data class ExternalSourceObservation(
     val observedAtElapsedMillis: Long,
 )
 
-typealias HotspotSnapshotObserver = (HotspotSnapshot) -> Unit
+internal typealias HotspotSnapshotObserver = (HotspotSnapshot) -> Unit
 
 internal sealed interface LocalHotspotEvent {
     data class Ready(

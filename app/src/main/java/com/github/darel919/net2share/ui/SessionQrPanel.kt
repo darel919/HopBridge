@@ -145,7 +145,7 @@ private fun QrPane(
                     Image(
                         bitmap = bitmap.asImageBitmap(),
                         contentDescription = contentDescription,
-                        modifier = Modifier.padding(top = 8.dp).size(minOf(maxWidth, 176.dp)).clip(RoundedCornerShape(10.dp)),
+                        modifier = Modifier.padding(top = 8.dp).size(minOf(this@BoxWithConstraints.maxWidth, 176.dp)).clip(RoundedCornerShape(10.dp)),
                     )
                 }
                 Text(detail, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(top = 8.dp))

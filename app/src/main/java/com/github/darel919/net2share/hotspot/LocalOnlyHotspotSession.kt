@@ -23,6 +23,7 @@ internal class LocalOnlyHotspotSession(
         ::onRuntimeEvent,
         ::onSetupObservation,
     )
+    private val bandwidthRateCalculator = BandwidthRateCalculator()
     private val epoch = SessionEpoch()
     private var currentSnapshot: HotspotSnapshot = HotspotSnapshot.Idle
     private var startupOptions: StartupOptions? = null
@@ -134,7 +135,7 @@ internal class LocalOnlyHotspotSession(
             return
         }
         runtimeReady = result.getOrThrow()
-        publishActive(sessionId, selection, paused.sessionId)
+        publishActive(sessionId, selection, paused.sessionId, sampleBandwidth = true)
     }
 
     fun approvePendingPeer(): Boolean {
@@ -161,10 +162,10 @@ internal class LocalOnlyHotspotSession(
         }
     }
 
-    fun refresh() {
+    fun refresh(sampleBandwidth: Boolean = false) {
         val active = currentSnapshot as? HotspotSnapshot.Active ?: return
         val currentUplink = uplink ?: return
-        publishActive(epoch.current(), currentUplink, active.sessionId)
+        publishActive(epoch.current(), currentUplink, active.sessionId, sampleBandwidth)
     }
 
     fun stop() {
@@ -241,7 +242,7 @@ internal class LocalOnlyHotspotSession(
         }
         runtimeReady = result.getOrThrow()
         uplink = activeUplink
-        publishActive(sessionId, activeUplink)
+        publishActive(sessionId, activeUplink, sampleBandwidth = true)
     }
 
     private fun startupUpstreamBlock(
@@ -368,7 +369,12 @@ internal class LocalOnlyHotspotSession(
         )
     }
 
-    private fun publishActive(sessionId: Long, selected: UplinkSelection, existingSessionId: Long = sessionId) {
+    private fun publishActive(
+        sessionId: Long,
+        selected: UplinkSelection,
+        existingSessionId: Long = sessionId,
+        sampleBandwidth: Boolean = false,
+    ) {
         val ready = runtimeReady ?: return
         val metrics = runtime.proxySnapshot()
         if (metrics == null) {
@@ -376,6 +382,21 @@ internal class LocalOnlyHotspotSession(
             return
         }
         val setup = runtime.setupStatus()
+        val previousActive = (currentSnapshot as? HotspotSnapshot.Active)
+            ?.takeIf { it.sessionId == existingSessionId }
+        val bandwidthRates = if (sampleBandwidth || previousActive == null) {
+            bandwidthRateCalculator.sample(
+                nextGeneration = sessionId,
+                nextBytesToInternet = metrics.bytesToInternet,
+                nextBytesFromInternet = metrics.bytesFromInternet,
+                nowNanos = SystemClock.elapsedRealtimeNanos(),
+            )
+        } else {
+            BandwidthRates(
+                downloadBytesPerSecond = previousActive.downloadBytesPerSecond,
+                uploadBytesPerSecond = previousActive.uploadBytesPerSecond,
+            )
+        }
         publishIfCurrent(
             sessionId,
             HotspotSnapshot.Active(
@@ -396,6 +417,8 @@ internal class LocalOnlyHotspotSession(
                 activeStreams = metrics.activeStreams,
                 bytesToInternet = metrics.bytesToInternet,
                 bytesFromInternet = metrics.bytesFromInternet,
+                downloadBytesPerSecond = bandwidthRates.downloadBytesPerSecond,
+                uploadBytesPerSecond = bandwidthRates.uploadBytesPerSecond,
                 elapsedMillis = elapsedMillis(),
                 uplinkLabel = selected.label,
                 metered = selected.metered,

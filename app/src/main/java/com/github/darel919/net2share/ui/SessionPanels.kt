@@ -67,6 +67,8 @@ internal fun SessionMetricsPanel(snapshot: HotspotSnapshot.Active, onShowDiagnos
             MetricRow("Elapsed", formatElapsed(snapshot.elapsedMillis))
             MetricRow("Sent estimate", formatBytes(snapshot.bytesToInternet))
             MetricRow("Received estimate", formatBytes(snapshot.bytesFromInternet))
+            MetricRow("Download", formatRate(snapshot.downloadBytesPerSecond))
+            MetricRow("Upload", formatRate(snapshot.uploadBytesPerSecond))
             if (snapshot.byteLimit != null) {
                 val fraction = (totalBytes.toDouble() / snapshot.byteLimit.toDouble()).toFloat().coerceIn(0f, 1f)
                 androidx.compose.material3.LinearProgressIndicator(progress = { fraction }, modifier = Modifier.fillMaxWidth())
@@ -175,7 +177,7 @@ internal fun DiagnosticsDialog(counts: Map<String, Long>, onExport: () -> Unit, 
 }
 
 @Composable
-private fun DetailLine(label: String, value: String) {
+internal fun DetailLine(label: String, value: String) {
     Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
         Text(label, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
         SelectionContainer { Text(value, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Medium) }
@@ -233,4 +235,16 @@ private fun formatBytes(bytes: Long): String {
         unit += 1
     }
     return if (unit == 0) "$bytes B" else String.format(Locale.getDefault(), "%.1f %s", value, units[unit])
+}
+
+private fun formatRate(bytesPerSecond: Double): String {
+    if (bytesPerSecond <= 0.0) return "0 B/s"
+    val units = listOf("B/s", "kB/s", "MB/s", "GB/s", "TB/s")
+    var value = bytesPerSecond
+    var unit = 0
+    while (value >= 1_000.0 && unit < units.lastIndex) {
+        value /= 1_000.0
+        unit += 1
+    }
+    return String.format(Locale.getDefault(), "%.1f %s", value, units[unit])
 }

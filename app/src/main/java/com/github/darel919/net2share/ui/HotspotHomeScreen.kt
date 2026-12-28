@@ -49,7 +49,7 @@ enum class SetupNoticeAction {
 }
 
 @Composable
-fun HotspotHomeScreen(
+internal fun HotspotHomeScreen(
     snapshot: HotspotSnapshot,
     updateState: UpdateUiState,
     notice: SetupNotice?,

@@ -3,6 +3,7 @@ package com.github.darel919.net2share.setup
 import com.github.darel919.net2share.hotspot.HotspotInterfaceBinding
 import java.net.Inet4Address
 
+@JvmInline
 internal value class ListenerPort private constructor(val number: Int) {
     companion object {
         fun from(value: Int): ListenerPort {
