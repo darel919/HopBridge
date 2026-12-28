@@ -31,7 +31,6 @@ jobs:
       NET2SHARE_LAB_EXPECTED_MODEL: ${{ vars.NET2SHARE_LAB_EXPECTED_MODEL }}
       NET2SHARE_LAB_CLIENT_INTERFACE: ${{ vars.NET2SHARE_LAB_CLIENT_INTERFACE }}
       NET2SHARE_LAB_PROBE_URL: ${{ vars.NET2SHARE_LAB_PROBE_URL }}
-      NET2SHARE_LAB_EVIDENCE: ${{ runner.temp }}/net2share-physical-acceptance.json
     steps:
       - name: Check out the selected commit
         uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
@@ -83,6 +82,8 @@ jobs:
           adb -s "$ANDROID_SERIAL" install -r app/build/outputs/apk/debug/app-debug.apk
           adb -s "$ANDROID_SERIAL" install -r app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
       - name: Run real hotspot, approved client, controlled probe, and cycle acceptance
+        env:
+          NET2SHARE_LAB_EVIDENCE: ${{ runner.temp }}/net2share-physical-acceptance.json
         run: python3 scripts/lab/physical_acceptance.py
       - name: Upload sanitized physical evidence
         if: always()

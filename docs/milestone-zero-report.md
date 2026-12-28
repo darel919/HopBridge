@@ -1,6 +1,6 @@
 # Milestone-zero compatibility report
 
-**Current status: Unknown.** No Android device, MatePad firmware, Windows test machine, or controlled destination was available in this work environment. Unknown is not a pass.
+**Current status: Unknown.** Physical Android hotspot behavior, client connectivity, and the controlled HTTPS probe remain unverified.
 
 | Record field | Value |
 |---|---|

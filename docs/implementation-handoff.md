@@ -37,7 +37,7 @@ The project uses Gradle 9.9.4, Android Gradle Plugin 9.6.0, Kotlin 2.5.0, Compos
 
 ## Milestone-three evidence gaps
 
-No Android build, unit test, emulator or browser run was performed on this VPS. The API 31 release smoke and upgrade workflow, actual hotspot interface discovery, Wi-Fi plus hotspot concurrency, client proxy authentication support, local QR scanning, network-change timing, wake-lock behavior, Android 12L behavior, Huawei power management, updater network failures, PackageInstaller confirmation, and release publication remain unverified. Release signing credentials, manifest signing credentials, the matching public key and the signer fingerprint have not been supplied or configured. The app has a source link in its main header and on the local help page. The milestone-zero report remains Unknown; do not turn these unknowns into device or corporate compatibility claims.
+No Android build, unit test, emulator or browser run was performed on this VPS. The API 31 release smoke and upgrade workflow, actual hotspot interface discovery, Wi-Fi plus hotspot concurrency, client proxy authentication support, local QR scanning, network-change timing, wake-lock behavior, Android 12L behavior, device-specific power management, updater network failures, PackageInstaller confirmation, and release publication remain unverified. Release signing credentials, manifest signing credentials, the matching public key and the signer fingerprint have not been supplied or configured. The app has a source link in its main header and on the local help page. The milestone-zero report remains Unknown; do not turn these unknowns into device or corporate compatibility claims.
 
 ## Milestone 3.3 continuation
 

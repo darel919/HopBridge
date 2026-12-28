@@ -28,12 +28,8 @@ jobs:
           java-version: '17'
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb
-      - name: Install pinned Android SDK packages
-        run: |
-          set +o pipefail
-          yes | sdkmanager --licenses >/dev/null
-          set -o pipefail
-          sdkmanager "platforms;android-37" "build-tools;37.0.0" "platform-tools"
+      - name: Install pinned Android SDK command-line tools and packages
+        run: bash scripts/ci/setup_android_sdk.sh "platforms;android-37" "build-tools;37.0.0" "platform-tools"
       - name: Run unsigned pull request verification
         run: ./gradlew --no-daemon lintDebug testDebugUnitTest assembleDebug -Pnet2sharePacFixture="$RUNNER_TEMP/net2share-pac.pac"
       - name: Execute the generated PAC behavior in Node
@@ -74,12 +70,8 @@ jobs:
           java-version: '17'
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb
-      - name: Install pinned Android SDK and API 31 emulator packages
-        run: |
-          set +o pipefail
-          yes | sdkmanager --licenses >/dev/null
-          set -o pipefail
-          sdkmanager "platforms;android-37" "build-tools;37.0.0" "platform-tools" "emulator" "system-images;android-31;google_apis;x86_64"
+      - name: Install pinned Android SDK command-line tools and API 31 emulator packages
+        run: bash scripts/ci/setup_android_sdk.sh "platforms;android-37" "build-tools;37.0.0" "platform-tools" "emulator" "system-images;android-31;google_apis;x86_64"
       - name: Compute checked release version
         id: version
         run: |
@@ -254,12 +246,8 @@ jobs:
         with:
           ref: ${{ github.sha }}
           persist-credentials: false
-      - name: Set up API 31 Android SDK and emulator
-        run: |
-          set +o pipefail
-          yes | sdkmanager --licenses >/dev/null
-          set -o pipefail
-          sdkmanager "platforms;android-37" "build-tools;37.0.0" "platform-tools" "emulator" "system-images;android-31;google_apis;x86_64"
+      - name: Install pinned Android SDK command-line tools and API 31 emulator packages
+        run: bash scripts/ci/setup_android_sdk.sh "platforms;android-37" "build-tools;37.0.0" "platform-tools" "emulator" "system-images;android-31;google_apis;x86_64"
       - name: Download the latest stable APK and its predecessor
         id: previous
         run: python3 scripts/release/download_previous_release.py --latest-stable --output "$RUNNER_TEMP/previous-net2share.apk"

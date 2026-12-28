@@ -12,13 +12,17 @@ Run <code>./gradlew assembleDebug</code> to build the debug APK. Run <code>./gra
 
 The app requests precise and approximate location together because Android requires precise location permission for LocalOnlyHotspot on the target API level. Android Location Services must also be enabled. The app does not read or store location data.
 
+## Quick Settings tile
+
+After installing net2share, open Android's Quick Settings tile editor and add **net2share**. Tap it while sharing is off to open the app's normal permission, consent, and update checks; tap again while starting, sharing, or paused to stop the session. Adding or displaying the tile does not start sharing.
+
 ## Sharing boundary
 
 Clients must configure an explicit authenticated HTTP proxy. The local offline setup page offers PAC and manual guidance, but PAC behavior and client HTTP Basic challenge support have not been verified on any client family. net2share supports CONNECT to public HTTPS destinations on port 443 and does not inspect TLS. It does not support UDP, QUIC, raw IP forwarding, SOCKS, WPAD, or apps that ignore proxy settings. The app monitors the current Android network and pauses when it detects a change; it cannot prove or enforce a particular VPN exit.
 
 The proxy is fail-closed if Android does not expose exactly one distinct local hotspot address. An app-generated session password and an owner approval are required before an outbound connection is attempted. An optional operator-controlled HTTPS probe can observe one source address and gate proxy traffic on a fresh response; it does not enforce a VPN exit or prevent changes between checks. Stop sharing from the app or ongoing notification. Client proxy settings can persist after disconnect; use the [client setup guide](docs/client-setup.md) and [rollback guide](docs/client-rollback.md).
 
-No MatePad, Windows, Android 12, VPN exit, or throughput validation has been performed. The interface-discovery strategy depends on Android firmware exposing the local hotspot interface through `NetworkInterface`; unsupported or ambiguous firmware remains blocked. See the [milestone-zero report](docs/milestone-zero-report.md) and [implementation handoff](docs/implementation-handoff.md).
+Physical Android devices, client platforms, VPN exit behavior, and throughput still need validation. Android firmware must expose an unambiguous local hotspot interface through `NetworkInterface` before the proxy can start. See the [milestone-zero report](docs/milestone-zero-report.md) and [implementation handoff](docs/implementation-handoff.md).
 
 ## License and source
 

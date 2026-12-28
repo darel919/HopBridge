@@ -23,6 +23,8 @@ import androidx.compose.runtime.mutableStateOf
 import com.github.darel919.net2share.hotspot.HotspotSnapshot
 import com.github.darel919.net2share.hotspot.HotspotSnapshotObserver
 import com.github.darel919.net2share.hotspot.LocalOnlyHotspotService
+import com.github.darel919.net2share.hotspot.QuickSettingsRequestClaim
+import com.github.darel919.net2share.hotspot.QuickSettingsTileRequestGate
 import com.github.darel919.net2share.proxy.ProxyDiagnosticReport
 import com.github.darel919.net2share.ui.HotspotHomeScreen
 import com.github.darel919.net2share.ui.Net2ShareTheme
@@ -47,6 +49,7 @@ class MainActivity : ComponentActivity() {
     private var selectedByteLimit: Long? = null
     private var selectedVerificationEndpoint: String? = null
     private var pendingDiagnosticsExport: String? = null
+    private val quickSettingsRequestGate by lazy { QuickSettingsTileRequestGate(this) }
     private lateinit var updatePreferences: android.content.SharedPreferences
     private val updatePreferenceListener = android.content.SharedPreferences.OnSharedPreferenceChangeListener { _, _ ->
         updateState.value = UpdateRepository.state(this)
@@ -69,6 +72,7 @@ class MainActivity : ComponentActivity() {
 
     private val snapshotObserver: HotspotSnapshotObserver = { next ->
         snapshot.value = next
+        processPendingQuickSettingsToggle(next)
         if (next == HotspotSnapshot.Idle || next is HotspotSnapshot.Finished) {
             UpdateScheduler.downloadAvailableAfterSession(this)
         }
@@ -139,7 +143,9 @@ class MainActivity : ComponentActivity() {
         }
         selectedVerificationEndpoint = savedInstanceState?.getString(STATE_VERIFICATION_ENDPOINT)
         pendingDiagnosticsExport = savedInstanceState?.getString(STATE_DIAGNOSTICS_EXPORT)
+        quickSettingsRequestGate.restore(savedInstanceState)
         updatePreferences = getSharedPreferences("release_updates", Context.MODE_PRIVATE)
+        receiveQuickSettingsToggle(intent)
         updateState.value = UpdateRepository.state(this)
         LocalOnlyHotspotService.prepareNotifications(this)
         setContent {
@@ -173,7 +179,14 @@ class MainActivity : ComponentActivity() {
         selectedByteLimit?.let { outState.putLong(STATE_BYTE_LIMIT, it) }
         outState.putString(STATE_VERIFICATION_ENDPOINT, selectedVerificationEndpoint)
         outState.putString(STATE_DIAGNOSTICS_EXPORT, pendingDiagnosticsExport)
+        quickSettingsRequestGate.save(outState)
         super.onSaveInstanceState(outState)
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        receiveQuickSettingsToggle(intent)
     }
 
     override fun onStart() {
@@ -302,6 +315,31 @@ class MainActivity : ComponentActivity() {
     private fun requestHotspotStop() {
         val currentService = hotspotService
         if (currentService != null) currentService.stopHotspotSession() else LocalOnlyHotspotService.stop(this)
+    }
+
+    private fun receiveQuickSettingsToggle(intent: Intent?) {
+        quickSettingsRequestGate.receive(intent)
+        if (hotspotService != null) processPendingQuickSettingsToggle(snapshot.value)
+    }
+
+    private fun processPendingQuickSettingsToggle(currentSnapshot: HotspotSnapshot) {
+        if (hotspotService == null) return
+        when (quickSettingsRequestGate.claimPending()) {
+            QuickSettingsRequestClaim.NONE -> return
+            QuickSettingsRequestClaim.STORAGE_FAILED -> {
+                notice.value = SetupNotice(
+                    title = "Quick Settings action unavailable",
+                    message = "Android could not record this tile action. Open net2share and start or stop sharing there.",
+                )
+                return
+            }
+            QuickSettingsRequestClaim.CLAIMED -> Unit
+        }
+        if (currentSnapshot.hasStoppableSession) {
+            requestHotspotStop()
+        } else {
+            requestHotspotStart(byteLimit = null, verificationEndpoint = null)
+        }
     }
 
     private fun requestResume(allowMetered: Boolean) {

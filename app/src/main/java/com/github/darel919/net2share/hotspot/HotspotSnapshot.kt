@@ -4,6 +4,9 @@ import com.github.darel919.net2share.proxy.ProxyDiagnosticSnapshot
 import com.github.darel919.net2share.setup.SetupServiceStatus
 
 internal sealed interface HotspotSnapshot {
+    val hasStoppableSession: Boolean
+        get() = this == Starting || this is Active || this is Paused
+
     data object Idle : HotspotSnapshot
 
     data object Starting : HotspotSnapshot
