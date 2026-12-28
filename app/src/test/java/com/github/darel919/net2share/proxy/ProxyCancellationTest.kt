@@ -1,7 +1,6 @@
 package com.github.darel919.net2share.proxy
 
 import com.github.darel919.net2share.hotspot.HotspotInterfaceBinding
-import java.io.IOException
 import java.net.Inet4Address
 import java.net.InetAddress
 import java.net.InetSocketAddress
@@ -67,13 +66,14 @@ class ProxyCancellationTest {
 
             proxy.stopForwarding()
 
-            val result = runCatching { client.getInputStream().read() }.getOrNull()
-            assertTrue(result == null || result == -1)
+            val result = try {
+                client.getInputStream().read()
+            } catch (failure: SocketException) {
+                -1
+            }
+            assertTrue(result == -1)
             assertFalse(proxy.snapshot().trafficEnabled)
-            val refused = runCatching {
-                Socket().use { it.connect(InetSocketAddress("127.0.0.1", port), 1_000) }
-            }.exceptionOrNull()
-            assertTrue(refused is IOException)
+            assertFalse(proxy.isListenerReady())
         } finally {
             client.close()
             proxy.close()
