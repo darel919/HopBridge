@@ -2,4 +2,30 @@
 
 # net2share
 
-Created in [T3 Code](https://t3.codes).
+net2share is an original Android app licensed under AGPL-3.0-only. It starts a protected Android local-only hotspot and exposes a manually configured HTTP CONNECT proxy on a verified local interface. One client can be approved per session. Tailscale remains external to net2share.
+
+## Build
+
+Use JDK 17 and Android SDK Platform 37. The project pins Gradle, Android Gradle Plugin, Kotlin, and AndroidX versions in the wrapper and version catalog. The first build downloads those artifacts from their configured upstream repositories.
+
+Run <code>./gradlew assembleDebug</code> to build the debug APK. Run <code>./gradlew installDebug</code> to install it on a connected Android 12 or newer device.
+
+The app requests precise and approximate location together because Android requires precise location permission for LocalOnlyHotspot on the target API level. Android Location Services must also be enabled. The app does not read or store location data.
+
+## Sharing boundary
+
+Clients must configure an explicit authenticated HTTP proxy. The local offline setup page offers PAC and manual guidance, but PAC behavior and client HTTP Basic challenge support have not been verified on any client family. net2share supports CONNECT to public HTTPS destinations on port 443 and does not inspect TLS. It does not support UDP, QUIC, raw IP forwarding, SOCKS, WPAD, or apps that ignore proxy settings. The app monitors the current Android network and pauses when it detects a change; it cannot prove or enforce a particular VPN exit.
+
+The proxy is fail-closed if Android does not expose exactly one distinct local hotspot address. An app-generated session password and an owner approval are required before an outbound connection is attempted. An optional operator-controlled HTTPS probe can observe one source address and gate proxy traffic on a fresh response; it does not enforce a VPN exit or prevent changes between checks. Stop sharing from the app or ongoing notification. Client proxy settings can persist after disconnect; use the [client setup guide](docs/client-setup.md) and [rollback guide](docs/client-rollback.md).
+
+No MatePad, Windows, Android 12, VPN exit, or throughput validation has been performed. The interface-discovery strategy depends on Android firmware exposing the local hotspot interface through `NetworkInterface`; unsupported or ambiguous firmware remains blocked. See the [milestone-zero report](docs/milestone-zero-report.md) and [implementation handoff](docs/implementation-handoff.md).
+
+## License and source
+
+Original project files are licensed under AGPL-3.0-only. The complete license is in [LICENSE](LICENSE); third-party notices are in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md). The repository source is at [github.com/darel919/net2share](https://github.com/darel919/net2share).
+
+## Updates and releases
+
+The app checks the latest stable GitHub Release with WorkManager, verifies a signed manifest and APK signer, and hands installation to Android only after the owner chooses Install now. Sharing can start while GitHub is unavailable, and updates wait until the hotspot session is Idle or Finished before installation.
+
+Release builds require a stable Android keystore and an independent ECDSA manifest signing key configured in the protected `android-release` GitHub Actions environment. No signing keys or release APK are stored in this repository. The release workflow is implemented but has not run against the canonical GitHub repository; the updater is not provisioned until its public verification key and signer fingerprint are configured. See the [release and evidence report](docs/verification-and-delivery.md).

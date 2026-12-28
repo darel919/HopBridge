@@ -1,0 +1,445 @@
+package com.github.darel919.net2share
+
+import android.Manifest
+import android.app.NotificationManager
+import android.content.ComponentName
+import android.content.Context
+import android.content.Intent
+import android.content.ServiceConnection
+import android.content.pm.PackageManager
+import android.location.LocationManager
+import android.net.ConnectivityManager
+import android.net.NetworkCapabilities
+import android.net.Uri
+import android.os.Bundle
+import android.os.IBinder
+import android.provider.Settings
+import android.view.WindowManager
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.setContent
+import androidx.activity.result.contract.ActivityResultContracts.CreateDocument
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.runtime.mutableStateOf
+import com.github.darel919.net2share.hotspot.HotspotSnapshot
+import com.github.darel919.net2share.hotspot.HotspotSnapshotObserver
+import com.github.darel919.net2share.hotspot.LocalOnlyHotspotService
+import com.github.darel919.net2share.proxy.ProxyDiagnosticReport
+import com.github.darel919.net2share.ui.HotspotHomeScreen
+import com.github.darel919.net2share.ui.Net2ShareTheme
+import com.github.darel919.net2share.ui.SetupNotice
+import com.github.darel919.net2share.ui.SetupNoticeAction
+import com.github.darel919.net2share.update.UpdateInstallResult
+import com.github.darel919.net2share.update.UpdateInstaller
+import com.github.darel919.net2share.update.UpdateOperationGate
+import com.github.darel919.net2share.update.UpdateRepository
+import com.github.darel919.net2share.update.UpdateScheduler
+import com.github.darel919.net2share.update.UpdateStatus
+import com.github.darel919.net2share.update.UpdateUiState
+
+class MainActivity : ComponentActivity() {
+    private val snapshot = mutableStateOf<HotspotSnapshot>(HotspotSnapshot.Idle)
+    private val updateState = mutableStateOf(UpdateUiState(UpdateStatus.IDLE))
+    private val notice = mutableStateOf<SetupNotice?>(null)
+    private val keepScreenOn = mutableStateOf(false)
+    private val idleUplinkLabel = mutableStateOf("Checking network")
+    private var hotspotService: LocalOnlyHotspotService? = null
+    private var serviceBound = false
+    private var selectedByteLimit: Long? = null
+    private var selectedVerificationEndpoint: String? = null
+    private var pendingDiagnosticsExport: String? = null
+    private lateinit var updatePreferences: android.content.SharedPreferences
+    private val updatePreferenceListener = android.content.SharedPreferences.OnSharedPreferenceChangeListener { _, _ ->
+        updateState.value = UpdateRepository.state(this)
+    }
+    private val diagnosticsExportRequest = registerForActivityResult(CreateDocument("text/plain")) { uri ->
+        val report = pendingDiagnosticsExport
+        pendingDiagnosticsExport = null
+        if (uri != null && report != null) {
+            runCatching {
+                val output = contentResolver.openOutputStream(uri) ?: error("Android could not open the selected file.")
+                output.use { it.write(report.toByteArray(Charsets.UTF_8)) }
+            }.onFailure {
+                notice.value = SetupNotice(
+                    title = "Diagnostic report not saved",
+                    message = "Android could not write the selected file. Choose another location and try again.",
+                )
+            }
+        }
+    }
+
+    private val snapshotObserver: HotspotSnapshotObserver = { next ->
+        snapshot.value = next
+        if (next == HotspotSnapshot.Idle || next is HotspotSnapshot.Finished) {
+            UpdateScheduler.downloadAvailableAfterSession(this)
+        }
+        if (next is HotspotSnapshot.Active || next is HotspotSnapshot.Paused) {
+            window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
+        } else {
+            window.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
+        }
+    }
+
+    private val serviceConnection = object : ServiceConnection {
+        override fun onServiceConnected(name: ComponentName?, binder: IBinder?) {
+            val connectedService = (binder as? LocalOnlyHotspotService.HotspotBinder)?.service() ?: return
+            hotspotService = connectedService
+            connectedService.addObserver(snapshotObserver)
+        }
+
+        override fun onServiceDisconnected(name: ComponentName?) {
+            hotspotService = null
+            if (snapshot.value != HotspotSnapshot.Idle && snapshot.value !is HotspotSnapshot.Finished) {
+                snapshotObserver(HotspotSnapshot.Failed("The sharing service stopped. Start a new session to retry."))
+            }
+        }
+    }
+
+    private val locationPermissionRequest = registerForActivityResult(
+        ActivityResultContracts.RequestMultiplePermissions(),
+    ) { result ->
+        if (result[Manifest.permission.ACCESS_FINE_LOCATION] == true) {
+            continueStartAfterPermission()
+        } else {
+            val message = if (result[Manifest.permission.ACCESS_COARSE_LOCATION] == true) {
+                "Android granted approximate location only. LocalOnlyHotspot requires precise location. Choose precise access in app settings."
+            } else {
+                "Precise location permission is required by Android to start LocalOnlyHotspot."
+            }
+            notice.value = SetupNotice(
+                title = "Precise location required",
+                message = message,
+                action = SetupNoticeAction.OpenAppSettings,
+            )
+        }
+    }
+
+    private fun continueStartAfterPermission() {
+        val setupNotice = missingPrerequisiteNotice()
+        if (setupNotice != null) {
+            notice.value = setupNotice
+            return
+        }
+        if (currentNetworkNeedsCostConsent()) {
+            notice.value = SetupNotice(
+                title = "Confirm upstream data use?",
+                message = "The upstream may use metered data or hide its underlying cost through a VPN route. net2share estimates relayed bytes, but the estimate is not a carrier billing figure.",
+                action = SetupNoticeAction.ConfirmMeteredStart,
+            )
+            return
+        }
+        startHotspotWhenReady(allowMetered = false)
+    }
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        selectedByteLimit = if (savedInstanceState?.getBoolean(STATE_HAS_BYTE_LIMIT) == true) {
+            savedInstanceState.getLong(STATE_BYTE_LIMIT)
+        } else {
+            null
+        }
+        selectedVerificationEndpoint = savedInstanceState?.getString(STATE_VERIFICATION_ENDPOINT)
+        pendingDiagnosticsExport = savedInstanceState?.getString(STATE_DIAGNOSTICS_EXPORT)
+        updatePreferences = getSharedPreferences("release_updates", Context.MODE_PRIVATE)
+        updateState.value = UpdateRepository.state(this)
+        LocalOnlyHotspotService.prepareNotifications(this)
+        setContent {
+            Net2ShareTheme {
+                HotspotHomeScreen(
+                    snapshot = snapshot.value,
+                    updateState = updateState.value,
+                    notice = notice.value,
+                    keepScreenOn = keepScreenOn.value,
+                    idleUplinkLabel = idleUplinkLabel.value,
+                    onStart = ::requestHotspotStart,
+                    onStop = ::requestHotspotStop,
+                    onApprove = ::approvePeer,
+                    onReject = ::rejectPeer,
+                    onResume = { requestResume(allowMetered = false) },
+                    onPacEnabledChange = ::setPacEnabled,
+                    onKeepScreenOn = ::setKeepScreenOn,
+                    onDismissNotice = { notice.value = null },
+                    onNoticeAction = ::performNoticeAction,
+                    onCheckUpdates = { UpdateScheduler.checkNow(this) },
+                    onDownloadMeteredUpdate = { UpdateScheduler.checkNow(this, allowMeteredDownload = true) },
+                    onInstallUpdate = ::installUpdate,
+                    onExportDiagnostics = ::exportDiagnostics,
+                )
+            }
+        }
+    }
+
+    override fun onSaveInstanceState(outState: Bundle) {
+        outState.putBoolean(STATE_HAS_BYTE_LIMIT, selectedByteLimit != null)
+        selectedByteLimit?.let { outState.putLong(STATE_BYTE_LIMIT, it) }
+        outState.putString(STATE_VERIFICATION_ENDPOINT, selectedVerificationEndpoint)
+        outState.putString(STATE_DIAGNOSTICS_EXPORT, pendingDiagnosticsExport)
+        super.onSaveInstanceState(outState)
+    }
+
+    override fun onStart() {
+        super.onStart()
+        updatePreferences.registerOnSharedPreferenceChangeListener(updatePreferenceListener)
+        updateState.value = UpdateRepository.state(this)
+        refreshIdleUplinkLabel()
+        applyScreenOnFlag()
+        serviceBound = bindService(
+            Intent(this, LocalOnlyHotspotService::class.java),
+            serviceConnection,
+            Context.BIND_AUTO_CREATE,
+        )
+        if (!serviceBound) {
+            notice.value = SetupNotice(
+                title = "Sharing service unavailable",
+                message = "Android could not connect to the local sharing service. Close and reopen net2share, then retry.",
+            )
+        }
+    }
+
+    override fun onResume() {
+        super.onResume()
+        refreshIdleUplinkLabel()
+        when (UpdateInstaller.resumeAfterPermission(this)) {
+            UpdateInstallResult.FAILED -> notice.value = SetupNotice(
+                title = "Update not installed",
+                message = UpdateRepository.state(this).message ?: "Android did not start the update installer.",
+            )
+            else -> Unit
+        }
+    }
+
+    override fun onStop() {
+        updatePreferences.unregisterOnSharedPreferenceChangeListener(updatePreferenceListener)
+        window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        if (serviceBound) {
+            hotspotService?.removeObserver(snapshotObserver)
+            unbindService(serviceConnection)
+            serviceBound = false
+        }
+        hotspotService = null
+        super.onStop()
+    }
+
+    private fun requestHotspotStart(byteLimit: Long?, verificationEndpoint: String?) {
+        if (snapshot.value == HotspotSnapshot.Starting || snapshot.value is HotspotSnapshot.Active) return
+        if (UpdateOperationGate.installPhase(this) != null) {
+            notice.value = SetupNotice(
+                title = "Update installation is in progress",
+                message = "Wait for Android to finish the update installer, then start the hotspot again.",
+            )
+            return
+        }
+        selectedByteLimit = byteLimit
+        selectedVerificationEndpoint = verificationEndpoint
+        if (!hasPreciseLocationPermission()) {
+            locationPermissionRequest.launch(
+                arrayOf(
+                    Manifest.permission.ACCESS_FINE_LOCATION,
+                    Manifest.permission.ACCESS_COARSE_LOCATION,
+                ),
+            )
+            return
+        }
+        continueStartAfterPermission()
+    }
+
+    private fun startHotspotWhenReady(allowMetered: Boolean) {
+        val setupNotice = missingPrerequisiteNotice()
+        if (setupNotice != null) {
+            notice.value = setupNotice
+            return
+        }
+        if (!UpdateOperationGate.beginSession(this)) {
+            notice.value = SetupNotice(
+                title = "Update installation is in progress",
+                message = "Android is installing an update. Wait for the installer to finish, then start the hotspot again.",
+            )
+            return
+        }
+        try {
+            LocalOnlyHotspotService.start(this, allowMetered, selectedByteLimit, selectedVerificationEndpoint)
+        } catch (failure: SecurityException) {
+            UpdateOperationGate.cancelSessionStart(this)
+            notice.value = SetupNotice(
+                title = "Permission changed",
+                message = "Android denied sharing startup. Check precise location and notification permissions, then retry.",
+                action = SetupNoticeAction.OpenAppSettings,
+            )
+        } catch (failure: IllegalStateException) {
+            UpdateOperationGate.cancelSessionStart(this)
+            notice.value = SetupNotice(
+                title = "Sharing could not start",
+                message = "Android could not start the foreground service. Return to net2share and retry.",
+            )
+        }
+    }
+
+    private fun installUpdate(state: UpdateUiState) {
+        val versionCode = state.versionCode
+        val currentService = hotspotService
+        val installClaimed = versionCode?.let { requestedVersionCode ->
+            if (currentService == null) {
+                UpdateOperationGate.beginInstall(this, snapshot.value, requestedVersionCode)
+            } else {
+                currentService.beginUpdateInstall(requestedVersionCode)
+            }
+        } == true
+        if (!installClaimed) {
+            notice.value = SetupNotice(
+                title = "Stop sharing to install",
+                message = "Updates can be installed only when the session is Idle or Finished. Stop or finish sharing, then choose Install update again.",
+            )
+            return
+        }
+        when (UpdateInstaller.start(this, state)) {
+            UpdateInstallResult.FAILED -> notice.value = SetupNotice(
+                title = "Update not installed",
+                message = UpdateRepository.state(this).message ?: "The update did not pass verification.",
+            )
+            else -> Unit
+        }
+    }
+
+    private fun requestHotspotStop() {
+        val currentService = hotspotService
+        if (currentService != null) currentService.stopHotspotSession() else LocalOnlyHotspotService.stop(this)
+    }
+
+    private fun requestResume(allowMetered: Boolean) {
+        if (!allowMetered && currentNetworkNeedsCostConsent()) {
+            notice.value = SetupNotice(
+                title = "Confirm upstream data use?",
+                message = "The upstream may use metered data or hide its underlying cost through a VPN route. Existing streams were closed when the network changed. Confirm before resuming the proxy.",
+                action = SetupNoticeAction.ConfirmMeteredResume,
+            )
+            return
+        }
+        hotspotService?.resumeSharing(allowMetered) ?: run {
+            notice.value = SetupNotice(
+                title = "Sharing service unavailable",
+                message = "Reconnect to net2share, then retry resume or stop the session.",
+            )
+        }
+    }
+
+    private fun approvePeer() {
+        if (hotspotService?.approvePendingPeer() != true) {
+            notice.value = SetupNotice(
+                title = "No device is waiting",
+                message = "The connection request expired. Ask the device to retry its proxy request.",
+            )
+        }
+    }
+
+    private fun rejectPeer() {
+        hotspotService?.rejectPendingPeer()
+    }
+
+    private fun setPacEnabled(enabled: Boolean) {
+        val service = hotspotService
+        if (service == null) {
+            notice.value = SetupNotice(
+                title = "Sharing service unavailable",
+                message = "Reconnect to net2share before changing automatic setup. Manual proxy settings remain available.",
+            )
+            return
+        }
+        service.setPacEnabled(enabled)
+    }
+
+    private fun setKeepScreenOn(enabled: Boolean) {
+        keepScreenOn.value = enabled
+        applyScreenOnFlag()
+    }
+
+    private fun exportDiagnostics(counts: Map<String, Long>) {
+        pendingDiagnosticsExport = ProxyDiagnosticReport.render(counts)
+        diagnosticsExportRequest.launch("net2share-diagnostics.txt")
+    }
+
+    private fun applyScreenOnFlag() {
+        if (keepScreenOn.value && lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.STARTED)) {
+            window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        } else {
+            window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        }
+    }
+
+    private fun missingPrerequisiteNotice(): SetupNotice? {
+        if (!packageManager.hasSystemFeature(PackageManager.FEATURE_WIFI)) {
+            return SetupNotice("Wi-Fi hardware unavailable", "Android does not report Wi-Fi hardware on this device.")
+        }
+        if (!checkNotNull(getSystemService(LocationManager::class.java)).isLocationEnabled) {
+            return SetupNotice(
+                "Turn on Location",
+                "Android requires Location Services before net2share can request a local-only hotspot.",
+                SetupNoticeAction.OpenLocationSettings,
+            )
+        }
+        if (!checkNotNull(getSystemService(NotificationManager::class.java)).areNotificationsEnabled()) {
+            return SetupNotice(
+                "Enable notifications",
+                "net2share needs its ongoing notification so you can stop sharing while the screen is locked.",
+                SetupNoticeAction.OpenNotificationSettings,
+            )
+        }
+        return null
+    }
+
+    private fun performNoticeAction(action: SetupNoticeAction) {
+        notice.value = null
+        when (action) {
+            SetupNoticeAction.OpenAppSettings -> startActivity(
+                Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS).setData(Uri.parse("package:$packageName")),
+            )
+            SetupNoticeAction.OpenLocationSettings -> startActivity(Intent(Settings.ACTION_LOCATION_SOURCE_SETTINGS))
+            SetupNoticeAction.OpenNotificationSettings -> startActivity(
+                Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, packageName),
+            )
+            SetupNoticeAction.ConfirmMeteredStart -> startHotspotWhenReady(allowMetered = true)
+            SetupNoticeAction.ConfirmMeteredResume -> requestResume(allowMetered = true)
+            SetupNoticeAction.OpenSource -> startActivity(
+                Intent(Intent.ACTION_VIEW, Uri.parse("https://github.com/darel919/net2share")),
+            )
+        }
+    }
+
+    private fun currentNetworkNeedsCostConsent(): Boolean {
+        val connectivityManager = getSystemService(ConnectivityManager::class.java) ?: return false
+        val network = connectivityManager.activeNetwork ?: return false
+        val capabilities = connectivityManager.getNetworkCapabilities(network) ?: return false
+        if (!capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) ||
+            !capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)
+        ) return false
+        return capabilities.hasTransport(NetworkCapabilities.TRANSPORT_VPN) ||
+            !capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_METERED)
+    }
+
+    private fun refreshIdleUplinkLabel() {
+        val connectivityManager = getSystemService(ConnectivityManager::class.java)
+        val network = connectivityManager?.activeNetwork
+        val capabilities = if (connectivityManager != null && network != null) {
+            connectivityManager.getNetworkCapabilities(network)
+        } else {
+            null
+        }
+        idleUplinkLabel.value = when {
+            capabilities == null -> "No active network"
+            !capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) ||
+                !capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED) -> "Unvalidated network"
+            capabilities.hasTransport(NetworkCapabilities.TRANSPORT_VPN) -> "VPN route · underlying source unknown"
+            capabilities.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) -> "Wi-Fi"
+            capabilities.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR) -> "Mobile data"
+            else -> "Unknown network"
+        }
+    }
+
+    private fun hasPreciseLocationPermission(): Boolean =
+        checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED
+
+    private companion object {
+        const val STATE_HAS_BYTE_LIMIT = "net2share.pending_start.has_byte_limit"
+        const val STATE_BYTE_LIMIT = "net2share.pending_start.byte_limit"
+        const val STATE_VERIFICATION_ENDPOINT = "net2share.pending_start.verification_endpoint"
+        const val STATE_DIAGNOSTICS_EXPORT = "net2share.pending_diagnostics_export"
+    }
+}

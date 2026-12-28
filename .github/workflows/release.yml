@@ -1,0 +1,335 @@
+name: Android release
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+permissions:
+  contents: read
+concurrency:
+  group: android-main-release
+  queue: max
+
+jobs:
+  verify-pr:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+    steps:
+      - name: Check out the pull request head
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - name: Set up JDK 17
+        uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb
+      - name: Install pinned Android SDK packages
+        run: |
+          set +o pipefail
+          yes | sdkmanager --licenses >/dev/null
+          set -o pipefail
+          sdkmanager "platforms;android-37" "build-tools;37.0.0" "platform-tools"
+      - name: Run unsigned pull request verification
+        run: ./gradlew --no-daemon lintDebug testDebugUnitTest assembleDebug -Pnet2sharePacFixture="$RUNNER_TEMP/net2share-pac.pac"
+      - name: Execute the generated PAC behavior in Node
+        run: |
+          test -s "$RUNNER_TEMP/net2share-pac.pac"
+          node --version
+          node scripts/verify-pac.mjs "$RUNNER_TEMP/net2share-pac.pac"
+
+  release-build:
+    if: github.event_name == 'push' && github.repository == 'darel919/net2share'
+    runs-on: ubuntu-24.04
+    environment: android-release
+    outputs:
+      version_code: ${{ steps.version.outputs.version_code }}
+      version_name: ${{ steps.version.outputs.version_name }}
+    permissions:
+      contents: read
+    env:
+      VERSION_CODE_OFFSET: '1000'
+      ANDROID_SIGNING_KEYSTORE_BASE64: ${{ secrets.ANDROID_SIGNING_KEYSTORE_BASE64 }}
+      ANDROID_SIGNING_STORE_PASSWORD: ${{ secrets.ANDROID_SIGNING_STORE_PASSWORD }}
+      ANDROID_SIGNING_KEY_ALIAS: ${{ secrets.ANDROID_SIGNING_KEY_ALIAS }}
+      ANDROID_SIGNING_KEY_PASSWORD: ${{ secrets.ANDROID_SIGNING_KEY_PASSWORD }}
+      UPDATE_SIGNING_PRIVATE_KEY_PEM_B64: ${{ secrets.UPDATE_SIGNING_PRIVATE_KEY_PEM_B64 }}
+      UPDATE_MANIFEST_PUBLIC_KEY_X509_B64: ${{ vars.UPDATE_MANIFEST_PUBLIC_KEY_X509_B64 }}
+      ANDROID_SIGNER_CERT_SHA256: ${{ vars.ANDROID_SIGNER_CERT_SHA256 }}
+      GITHUB_TOKEN: ${{ github.token }}
+    steps:
+      - name: Check out the pushed commit
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - name: Set up JDK 17
+        uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb
+      - name: Install pinned Android SDK and API 31 emulator packages
+        run: |
+          set +o pipefail
+          yes | sdkmanager --licenses >/dev/null
+          set -o pipefail
+          sdkmanager "platforms;android-37" "build-tools;37.0.0" "platform-tools" "emulator" "system-images;android-31;google_apis;x86_64"
+      - name: Compute checked release version
+        id: version
+        run: |
+          release_version_code=$((VERSION_CODE_OFFSET + GITHUB_RUN_NUMBER))
+          release_version_name="1.0.${GITHUB_RUN_NUMBER}"
+          echo "RELEASE_VERSION_CODE=$release_version_code" >> "$GITHUB_ENV"
+          echo "RELEASE_VERSION_NAME=$release_version_name" >> "$GITHUB_ENV"
+          echo "version_code=$release_version_code" >> "$GITHUB_OUTPUT"
+          echo "version_name=$release_version_name" >> "$GITHUB_OUTPUT"
+      - name: Validate release provisioning and stage signing keys
+        run: |
+          set -euo pipefail
+          test -n "$ANDROID_SIGNING_KEYSTORE_BASE64"
+          test -n "$ANDROID_SIGNING_STORE_PASSWORD"
+          test -n "$ANDROID_SIGNING_KEY_ALIAS"
+          test -n "$ANDROID_SIGNING_KEY_PASSWORD"
+          test -n "$UPDATE_SIGNING_PRIVATE_KEY_PEM_B64"
+          test -n "$UPDATE_MANIFEST_PUBLIC_KEY_X509_B64"
+          test -n "$ANDROID_SIGNER_CERT_SHA256"
+          printf '%s' "$ANDROID_SIGNING_KEYSTORE_BASE64" | base64 --decode > "$RUNNER_TEMP/android-release.jks"
+          printf '%s' "$UPDATE_SIGNING_PRIVATE_KEY_PEM_B64" | base64 --decode > "$RUNNER_TEMP/update-manifest-key.pem"
+          chmod 600 "$RUNNER_TEMP/android-release.jks" "$RUNNER_TEMP/update-manifest-key.pem"
+          openssl pkey -in "$RUNNER_TEMP/update-manifest-key.pem" -noout
+          echo "ANDROID_SIGNING_STORE_FILE=$RUNNER_TEMP/android-release.jks" >> "$GITHUB_ENV"
+          echo "UPDATE_SIGNING_PRIVATE_KEY_FILE=$RUNNER_TEMP/update-manifest-key.pem" >> "$GITHUB_ENV"
+      - name: Lint, test, and assemble the universal signed release
+        run: ./gradlew --no-daemon lintRelease testReleaseUnitTest assembleRelease assembleReleaseAndroidTest -PreleaseVersionCode="$RELEASE_VERSION_CODE" -PreleaseVersionName="$RELEASE_VERSION_NAME" -Pnet2sharePacFixture="$RUNNER_TEMP/net2share-pac.pac"
+      - name: Execute the generated PAC behavior in Node
+        run: |
+          test -s "$RUNNER_TEMP/net2share-pac.pac"
+          node --version
+          node scripts/verify-pac.mjs "$RUNNER_TEMP/net2share-pac.pac"
+      - name: Verify package metadata and release signer
+        run: |
+          set -euo pipefail
+          mapfile -t apk_files < <(find app/build/outputs/apk/release -maxdepth 1 -type f -name '*.apk' -print)
+          test "${#apk_files[@]}" -eq 1
+          release_apk="${apk_files[0]}"
+          "$ANDROID_HOME/build-tools/37.0.0/apksigner" verify --verbose --print-certs "$release_apk"
+          actual_fingerprint=$("$ANDROID_HOME/build-tools/37.0.0/apksigner" verify --print-certs "$release_apk" | awk '/certificate SHA-256 digest:/ {print $NF; exit}' | tr -d ':' | tr '[:upper:]' '[:lower:]')
+          expected_fingerprint=$(printf '%s' "$ANDROID_SIGNER_CERT_SHA256" | tr -d ':' | tr '[:upper:]' '[:lower:]')
+          test -n "$actual_fingerprint"
+          test "$actual_fingerprint" = "$expected_fingerprint"
+          badging=$("$ANDROID_HOME/build-tools/37.0.0/aapt" dump badging "$release_apk")
+          printf '%s' "$badging" | grep -F "name='com.github.darel919.net2share'"
+          printf '%s' "$badging" | grep -F "versionCode='$RELEASE_VERSION_CODE'"
+          printf '%s' "$badging" | grep -F "versionName='$RELEASE_VERSION_NAME'"
+          printf '%s' "$badging" | grep -F "sdkVersion:'31' targetSdkVersion:'31'"
+          echo "RELEASE_APK=$release_apk" >> "$GITHUB_ENV"
+      - name: Download the latest lower signed release for upgrade testing
+        id: previous
+        run: python3 scripts/release/download_previous_release.py --output "$RUNNER_TEMP/previous-net2share.apk" --version-code "$RELEASE_VERSION_CODE"
+      - name: Verify previous release signer when available
+        if: steps.previous.outputs.has_previous == 'true'
+        run: |
+          previous_fingerprint=$("$ANDROID_HOME/build-tools/37.0.0/apksigner" verify --print-certs "$RUNNER_TEMP/previous-net2share.apk" | awk '/certificate SHA-256 digest:/ {print $NF; exit}' | tr -d ':' | tr '[:upper:]' '[:lower:]')
+          expected_fingerprint=$(printf '%s' "$ANDROID_SIGNER_CERT_SHA256" | tr -d ':' | tr '[:upper:]' '[:lower:]')
+          test "$previous_fingerprint" = "$expected_fingerprint"
+      - name: Run fresh-install and upgrade smoke checks on API 31
+        env:
+          PREVIOUS_RELEASE_AVAILABLE: ${{ steps.previous.outputs.has_previous }}
+        run: |
+          set -euo pipefail
+          avdmanager create avd --force -n net2share-api31 -k "system-images;android-31;google_apis;x86_64" -d pixel_2
+          emulator -avd net2share-api31 -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect > "$RUNNER_TEMP/emulator.log" 2>&1 &
+          emulator_pid=$!
+          trap 'kill "$emulator_pid" 2>/dev/null || true' EXIT
+          adb wait-for-device
+          for attempt in $(seq 1 120); do
+            if [ "$(adb shell getprop sys.boot_completed | tr -d '\r')" = "1" ]; then break; fi
+            sleep 5
+          done
+          test "$(adb shell getprop sys.boot_completed | tr -d '\r')" = "1"
+          adb install "$RELEASE_APK"
+          test_apk="app/build/outputs/apk/androidTest/release/app-release-androidTest.apk"
+          test -f "$test_apk"
+          adb install "$test_apk"
+          test_runner="com.github.darel919.net2share.test/androidx.test.runner.AndroidJUnitRunner"
+          adb shell am instrument -w -e class 'com.github.darel919.net2share.update.UpdatePersistenceUpgradeTest#freshInstallStartsIdle' "$test_runner"
+          adb shell am instrument -w -e class 'com.github.darel919.net2share.update.UpdatePersistenceUpgradeTest#installAndStartClaimsAreMutuallyExclusive' "$test_runner"
+          if [ "$PREVIOUS_RELEASE_AVAILABLE" = "true" ]; then
+            adb uninstall com.github.darel919.net2share
+            adb install "$RUNNER_TEMP/previous-net2share.apk"
+            adb install -r "$test_apk"
+            adb shell am instrument -w -e class 'com.github.darel919.net2share.update.UpdatePersistenceUpgradeTest#seedPreferenceBeforeUpgrade' "$test_runner"
+            adb install -r "$RELEASE_APK"
+            adb shell am instrument -w -e class 'com.github.darel919.net2share.update.UpdatePersistenceUpgradeTest#preferenceSurvivesPackageUpgrade' "$test_runner"
+          fi
+          adb shell monkey -p com.github.darel919.net2share 1
+      - name: Prepare signed manifest, checksum, and matching AGPL source archive
+        run: |
+          python3 scripts/release/prepare_assets.py --apk "$RELEASE_APK" --output "$RUNNER_TEMP/release-assets"
+          echo "Release version: $RELEASE_VERSION_NAME ($RELEASE_VERSION_CODE)" >> "$GITHUB_STEP_SUMMARY"
+          echo "Event commit: $GITHUB_SHA" >> "$GITHUB_STEP_SUMMARY"
+      - name: Validate signed candidate assets before publication
+        run: |
+          python3 scripts/release/publish_release.py \
+            --validate-only \
+            --assets "$RUNNER_TEMP/release-assets" \
+            --tag "v$RELEASE_VERSION_NAME" \
+            --version-name "$RELEASE_VERSION_NAME" \
+            --version-code "$RELEASE_VERSION_CODE" \
+            --commit "$GITHUB_SHA" \
+            --run-url "https://github.com/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
+          echo "Prepublication APK, manifest signature, source archive, and checksums validated." >> "$GITHUB_STEP_SUMMARY"
+      - name: Upload validated release assets for publication
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        with:
+          name: release-assets
+          path: ${{ runner.temp }}/release-assets/*
+          if-no-files-found: error
+          retention-days: 1
+      - name: Upload release instrumentation APK
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        with:
+          name: release-test-apk
+          path: app/build/outputs/apk/androidTest/release/app-release-androidTest.apk
+          if-no-files-found: error
+          retention-days: 1
+
+  publish:
+    if: github.event_name == 'push' && github.repository == 'darel919/net2share'
+    needs: release-build
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    env:
+      UPDATE_MANIFEST_PUBLIC_KEY_X509_B64: ${{ vars.UPDATE_MANIFEST_PUBLIC_KEY_X509_B64 }}
+      RELEASE_VERSION_CODE: ${{ needs.release-build.outputs.version_code }}
+      RELEASE_VERSION_NAME: ${{ needs.release-build.outputs.version_name }}
+      GITHUB_TOKEN: ${{ github.token }}
+    steps:
+      - name: Check out the pushed release scripts
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - name: Download signed and tested release assets
+        uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131
+        with:
+          name: release-assets
+          path: release-assets
+      - name: Validate draft assets and publish the stable release
+        run: |
+          python3 scripts/release/publish_release.py \
+            --assets release-assets \
+            --tag "v$RELEASE_VERSION_NAME" \
+            --version-name "$RELEASE_VERSION_NAME" \
+            --version-code "$RELEASE_VERSION_CODE" \
+            --commit "$GITHUB_SHA" \
+            --run-url "https://github.com/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
+      - name: Summarize the public release
+        env:
+          RELEASE_VERSION_NAME: ${{ needs.release-build.outputs.version_name }}
+        run: |
+          echo "Published or verified net2share v$RELEASE_VERSION_NAME at $GITHUB_SHA." >> "$GITHUB_STEP_SUMMARY"
+          echo "The public latest-release endpoint and all five release assets were rechecked." >> "$GITHUB_STEP_SUMMARY"
+
+  updater-smoke:
+    if: github.event_name == 'push' && github.repository == 'darel919/net2share'
+    needs: [release-build, publish]
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+    env:
+      UPDATE_MANIFEST_PUBLIC_KEY_X509_B64: ${{ vars.UPDATE_MANIFEST_PUBLIC_KEY_X509_B64 }}
+      ANDROID_SIGNER_CERT_SHA256: ${{ vars.ANDROID_SIGNER_CERT_SHA256 }}
+      GITHUB_TOKEN: ${{ github.token }}
+    steps:
+      - name: Check out release verification scripts
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - name: Set up API 31 Android SDK and emulator
+        run: |
+          set +o pipefail
+          yes | sdkmanager --licenses >/dev/null
+          set -o pipefail
+          sdkmanager "platforms;android-37" "build-tools;37.0.0" "platform-tools" "emulator" "system-images;android-31;google_apis;x86_64"
+      - name: Download the latest stable APK and its predecessor
+        id: previous
+        run: python3 scripts/release/download_previous_release.py --latest-stable --output "$RUNNER_TEMP/previous-net2share.apk"
+      - name: Verify predecessor signer
+        if: steps.previous.outputs.has_previous == 'true'
+        run: |
+          previous_fingerprint=$("$ANDROID_HOME/build-tools/37.0.0/apksigner" verify --print-certs "$RUNNER_TEMP/previous-net2share.apk" | awk '/certificate SHA-256 digest:/ {print $NF; exit}' | tr -d ':' | tr '[:upper:]' '[:lower:]')
+          expected_fingerprint=$(printf '%s' "$ANDROID_SIGNER_CERT_SHA256" | tr -d ':' | tr '[:upper:]' '[:lower:]')
+          test "$previous_fingerprint" = "$expected_fingerprint"
+      - name: Download the release instrumentation APK
+        if: steps.previous.outputs.has_previous == 'true'
+        uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131
+        with:
+          name: release-test-apk
+          path: ${{ runner.temp }}/release-test-apk
+      - name: Exercise the installed Android updater against the public release
+        if: steps.previous.outputs.has_previous == 'true'
+        env:
+          TARGET_VERSION_NAME: ${{ steps.previous.outputs.target_version_name }}
+        run: |
+          set -euo pipefail
+          avdmanager create avd --force -n net2share-updater-api31 -k "system-images;android-31;google_apis;x86_64" -d pixel_2
+          emulator -avd net2share-updater-api31 -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect > "$RUNNER_TEMP/updater-emulator.log" 2>&1 &
+          emulator_pid=$!
+          trap 'kill "$emulator_pid" 2>/dev/null || true' EXIT
+          adb wait-for-device
+          for attempt in $(seq 1 120); do
+            if [ "$(adb shell getprop sys.boot_completed | tr -d '\r')" = "1" ]; then break; fi
+            sleep 5
+          done
+          test "$(adb shell getprop sys.boot_completed | tr -d '\r')" = "1"
+          adb install "$RUNNER_TEMP/previous-net2share.apk"
+          adb install "$RUNNER_TEMP/release-test-apk/app-release-androidTest.apk"
+          test_runner="com.github.darel919.net2share.test/androidx.test.runner.AndroidJUnitRunner"
+          adb shell am instrument -w \
+            -e class 'com.github.darel919.net2share.update.UpdatePersistenceUpgradeTest#discoversAndDownloadsLatestRelease' \
+            -e targetVersionName "$TARGET_VERSION_NAME" \
+            "$test_runner"
+      - name: Record first-release updater smoke skip
+        if: steps.previous.outputs.has_previous != 'true'
+        run: echo "No lower signed stable release exists yet; the first-release updater upgrade check is skipped." >> "$GITHUB_STEP_SUMMARY"
+
+  release-summary:
+    if: always() && github.event_name == 'push' && github.repository == 'darel919/net2share'
+    needs: [release-build, publish, updater-smoke]
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+    steps:
+      - name: Report release run outcome and recovery path
+        env:
+          BUILD_RESULT: ${{ needs.release-build.result }}
+          PUBLISH_RESULT: ${{ needs.publish.result }}
+          UPDATER_RESULT: ${{ needs.updater-smoke.result }}
+          RELEASE_VERSION_NAME: ${{ needs.release-build.outputs.version_name }}
+        run: |
+          {
+            echo "## Android release run"
+            echo "Run: https://github.com/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
+            echo "Version: $RELEASE_VERSION_NAME"
+            echo "Pushed SHA: $GITHUB_SHA"
+            echo "Build: $BUILD_RESULT"
+            echo "Publish: $PUBLISH_RESULT"
+            echo "Updater smoke: $UPDATER_RESULT"
+            if [ "$BUILD_RESULT" != "success" ] || [ "$PUBLISH_RESULT" != "success" ]; then
+              echo "The prepublication gate or publication failed. Read the first failed step above; rerun this workflow run to reuse its version number and matching draft."
+            elif [ "$UPDATER_RESULT" != "success" ]; then
+              echo "Publication passed its prepublication gates. The postpublication updater smoke needs investigation; hold further promotion until the affected check passes. Rerun this workflow to recheck the published updater path."
+            else
+              echo "Publication and postpublication updater smoke completed."
+            fi
+            echo "If GitHub cancels a run after the 100-run concurrency queue fills, rerun the canceled push workflow; its run number and tag are retained."
+          } >> "$GITHUB_STEP_SUMMARY"
