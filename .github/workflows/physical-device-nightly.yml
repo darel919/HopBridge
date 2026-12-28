@@ -55,7 +55,7 @@ jobs:
           client_state=$(nmcli -g GENERAL.STATE device show "$NET2SHARE_LAB_CLIENT_INTERFACE")
           case "$client_state" in *disconnected*) ;; *) echo "Dedicated Wi-Fi client interface must be disconnected before the run."; exit 1 ;; esac
       - name: Build the debug app and instrumentation APK
-        run: ./gradlew --no-daemon assembleDebug assembleDebugAndroidTest
+        run: ./gradlew --no-daemon :app:assembleDebug :app:assembleDebugAndroidTest
       - name: Refuse to replace an inaccessible or active app install
         run: |
           set -euo pipefail

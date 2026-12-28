@@ -31,7 +31,7 @@ jobs:
       - name: Install pinned Android SDK command-line tools and packages
         run: bash scripts/ci/setup_android_sdk.sh "platforms;android-36" "build-tools;37.0.0" "platform-tools"
       - name: Run unsigned pull request verification
-        run: ./gradlew --no-daemon lintDebug testDebugUnitTest assembleDebug -Pnet2sharePacFixture="$RUNNER_TEMP/net2share-pac.pac"
+        run: ./gradlew --no-daemon :app:lintDebug :app:testDebugUnitTest :app:assembleDebug -Pnet2sharePacFixture="$RUNNER_TEMP/net2share-pac.pac"
       - name: Execute the generated PAC behavior in Node
         run: |
           test -s "$RUNNER_TEMP/net2share-pac.pac"
@@ -82,7 +82,7 @@ jobs:
           echo "version_code=$release_version_code" >> "$GITHUB_OUTPUT"
           echo "version_name=$release_version_name" >> "$GITHUB_OUTPUT"
       - name: Run unsigned release lint and unit tests
-        run: ./gradlew --no-daemon lintRelease testReleaseUnitTest -PreleaseVersionCode="$RELEASE_VERSION_CODE" -PreleaseVersionName="$RELEASE_VERSION_NAME" -Pnet2sharePacFixture="$RUNNER_TEMP/net2share-pac.pac"
+        run: ./gradlew --no-daemon :app:lintRelease :app:testReleaseUnitTest -PreleaseVersionCode="$RELEASE_VERSION_CODE" -PreleaseVersionName="$RELEASE_VERSION_NAME" -Pnet2sharePacFixture="$RUNNER_TEMP/net2share-pac.pac"
       - name: Execute the generated PAC behavior in Node
         run: |
           test -s "$RUNNER_TEMP/net2share-pac.pac"
@@ -105,7 +105,7 @@ jobs:
           echo "ANDROID_SIGNING_STORE_FILE=$RUNNER_TEMP/android-release.jks" >> "$GITHUB_ENV"
           echo "UPDATE_SIGNING_PRIVATE_KEY_FILE=$RUNNER_TEMP/update-manifest-key.pem" >> "$GITHUB_ENV"
       - name: Assemble and sign the universal release and instrumentation APK
-        run: ./gradlew --no-daemon assembleRelease assembleReleaseAndroidTest -PreleaseVersionCode="$RELEASE_VERSION_CODE" -PreleaseVersionName="$RELEASE_VERSION_NAME" -Pnet2sharePacFixture="$RUNNER_TEMP/net2share-pac.pac"
+        run: ./gradlew --no-daemon :app:assembleRelease :app:assembleReleaseAndroidTest -PreleaseVersionCode="$RELEASE_VERSION_CODE" -PreleaseVersionName="$RELEASE_VERSION_NAME" -Pnet2shareInstrumentedTestBuildType=release
       - name: Verify package metadata and release signer
         run: |
           set -euo pipefail

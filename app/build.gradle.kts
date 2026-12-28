@@ -23,6 +23,7 @@ val releaseKeyPassword = providers.environmentVariable("ANDROID_SIGNING_KEY_PASS
 android {
     namespace = "com.github.darel919.net2share"
     compileSdk = 36
+    testBuildType = providers.gradleProperty("net2shareInstrumentedTestBuildType").orNull ?: "debug"
 
     defaultConfig {
         applicationId = "com.github.darel919.net2share"
