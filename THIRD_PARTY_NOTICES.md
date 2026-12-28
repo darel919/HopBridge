@@ -5,8 +5,8 @@ Original net2share source is licensed under AGPL-3.0-only. Third-party app and l
 | Component | Version | Use | License |
 |---|---:|---|---|
 | Gradle Wrapper JAR | 9.9.4 | Project build launcher | Apache-2.0 |
-| Gradle | 9.9.4 | Build system | Apache-2.0 |
-| Android Gradle Plugin | 9.6.0 | Android build and packaging | Apache-2.0 |
+| Gradle | 9.8.1 | Build system | Apache-2.0 |
+| Android Gradle Plugin | 9.4.1 | Android build and packaging | Apache-2.0 |
 | Kotlin Gradle and Compose plugins | 2.5.0 | Kotlin compilation and Compose compiler | Apache-2.0 |
 | Kotlin Standard Library | 2.5.0 | Kotlin runtime | Apache-2.0 |
 | Jetpack Compose BOM and Material 3 | 2026.06.01; Material 3 1.4.0 | Native UI | Apache-2.0 |
@@ -20,4 +20,4 @@ Original net2share source is licensed under AGPL-3.0-only. Third-party app and l
 
 The Apache-2.0 license text is in [licenses/Apache-2.0.txt](licenses/Apache-2.0.txt). The Gradle Wrapper JAR was obtained from the Gradle 9.9.4 source tag and its SHA-256 is 621008afc4f5d59357fcf06ffa644dd5aade5e091bdc363742710445f73cdaf8. The wrapper distribution URL and SHA-256 are pinned in gradle/wrapper/gradle-wrapper.properties.
 
-The Android SDK Platform 37 is a build-time SDK and is not redistributed by this repository. Its terms are presented by the Android SDK tooling.
+The Android SDK Platform 36 is a build-time SDK and is not redistributed by this repository. Its terms are presented by the Android SDK tooling.

@@ -33,7 +33,7 @@ Explicit Stop publishes a short-lived `Finished` snapshot with byte estimates an
 
 ## Build pins
 
-The project uses Gradle 9.9.4, Android Gradle Plugin 9.6.0, Kotlin 2.5.0, Compose BOM 2026.06.01, Activity Compose 1.13.0, WorkManager 2.12.0, and compile SDK 36. minSdk and targetSdk remain 31 as required by the product specification. JDK 17 is required by the selected Android Gradle Plugin.
+The project uses Gradle 9.8.1, Android Gradle Plugin 9.4.1, Kotlin 2.5.0, Compose BOM 2026.06.01, Activity Compose 1.13.0, WorkManager 2.12.0, and compile SDK 36. minSdk and targetSdk remain 31 as required by the product specification. JDK 17 is required by the selected Android Gradle Plugin.
 
 ## Milestone-three evidence gaps
 
