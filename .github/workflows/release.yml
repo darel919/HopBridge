@@ -138,15 +138,17 @@ jobs:
           PREVIOUS_RELEASE_AVAILABLE: ${{ steps.previous.outputs.has_previous }}
         run: |
           set -euo pipefail
-          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
-          sudo udevadm control --reload-rules
-          sudo udevadm trigger --name-match=kvm
-          test -c /dev/kvm
-          test -r /dev/kvm
-          test -w /dev/kvm
-          accel_check=$(timeout 15s emulator -accel-check 2>&1)
-          printf '%s\n' "$accel_check"
-          grep -Eiq 'KVM .* is installed and usable' <<< "$accel_check"
+          emulator_accel=off
+          if [ -c /dev/kvm ]; then
+            sudo chmod a+rw /dev/kvm
+            if accel_check=$(timeout 15s emulator -accel-check 2>&1); then
+              printf '%s\n' "$accel_check"
+              emulator_accel=auto
+            else
+              printf '%s\n' "$accel_check" >&2
+            fi
+          fi
+          echo "Emulator acceleration: $emulator_accel"
           avdmanager create avd --force -n net2share-api31 -k "system-images;android-31;google_apis;x86_64" -d pixel_2
           emulator_log="$RUNNER_TEMP/emulator.log"
           emulator_pid=""
@@ -169,7 +171,7 @@ jobs:
             exit "$status"
           }
           trap finish EXIT
-          emulator -avd net2share-api31 -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader > "$emulator_log" 2>&1 &
+          emulator -avd net2share-api31 -accel "$emulator_accel" -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader > "$emulator_log" 2>&1 &
           emulator_pid=$!
           timeout 120s adb wait-for-device
           boot_deadline=$((SECONDS + 600))
@@ -325,15 +327,17 @@ jobs:
           TARGET_VERSION_NAME: ${{ steps.previous.outputs.target_version_name }}
         run: |
           set -euo pipefail
-          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
-          sudo udevadm control --reload-rules
-          sudo udevadm trigger --name-match=kvm
-          test -c /dev/kvm
-          test -r /dev/kvm
-          test -w /dev/kvm
-          accel_check=$(timeout 15s emulator -accel-check 2>&1)
-          printf '%s\n' "$accel_check"
-          grep -Eiq 'KVM .* is installed and usable' <<< "$accel_check"
+          emulator_accel=off
+          if [ -c /dev/kvm ]; then
+            sudo chmod a+rw /dev/kvm
+            if accel_check=$(timeout 15s emulator -accel-check 2>&1); then
+              printf '%s\n' "$accel_check"
+              emulator_accel=auto
+            else
+              printf '%s\n' "$accel_check" >&2
+            fi
+          fi
+          echo "Emulator acceleration: $emulator_accel"
           avdmanager create avd --force -n net2share-updater-api31 -k "system-images;android-31;google_apis;x86_64" -d pixel_2
           emulator_log="$RUNNER_TEMP/updater-emulator.log"
           emulator_pid=""
@@ -356,7 +360,7 @@ jobs:
             exit "$status"
           }
           trap finish EXIT
-          emulator -avd net2share-updater-api31 -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader > "$emulator_log" 2>&1 &
+          emulator -avd net2share-updater-api31 -accel "$emulator_accel" -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader > "$emulator_log" 2>&1 &
           emulator_pid=$!
           timeout 120s adb wait-for-device
           boot_deadline=$((SECONDS + 600))
