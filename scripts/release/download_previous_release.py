@@ -39,7 +39,7 @@ def request_bytes(url, maximum_bytes, token=None):
             or parsed.hostname not in TRUSTED_HOSTS
             or parsed.username is not None
             or parsed.password is not None
-            or parsed.fragment is not None
+            or parsed.fragment
             or parsed.port not in (None, 443)
         ):
             raise SystemExit("A release asset used an untrusted download host.")

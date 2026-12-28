@@ -49,7 +49,7 @@ class GitHubApi:
                 or parsed.hostname not in TRUSTED_HOSTS
                 or parsed.username is not None
                 or parsed.password is not None
-                or parsed.fragment is not None
+                or parsed.fragment
                 or parsed.port not in (None, 443)
             ):
                 raise RuntimeError("A GitHub API response used an untrusted host.")
@@ -104,7 +104,7 @@ class GitHubApi:
             or parsed.hostname not in TRUSTED_HOSTS
             or parsed.username is not None
             or parsed.password is not None
-            or parsed.fragment is not None
+            or parsed.fragment
             or parsed.port not in (None, 443)
         ):
             raise RuntimeError("GitHub returned an untrusted release upload URL.")
