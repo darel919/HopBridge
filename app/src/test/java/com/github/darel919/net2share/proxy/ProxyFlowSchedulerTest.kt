@@ -50,8 +50,8 @@ class ProxyFlowSchedulerTest {
         firstBusyWrite.awaitSuccess()
         val blockingWrite = startWrite(
             scheduler,
-            busyFlow,
-            "busy-2",
+            ProxyFlow(),
+            "blocker",
             events,
             blockerEntered,
             releaseBlocker,
@@ -73,7 +73,7 @@ class ProxyFlowSchedulerTest {
         }
 
         assertEquals(
-            listOf("busy-1", "busy-2", "sparse-1", "sparse-2", "sparse-3", "busy-3", "sparse-4"),
+            listOf("busy-1", "blocker", "sparse-1", "sparse-2", "sparse-3", "busy-3", "sparse-4"),
             events.toList(),
         )
     }
