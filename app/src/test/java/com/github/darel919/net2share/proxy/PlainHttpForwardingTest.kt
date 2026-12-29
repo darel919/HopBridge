@@ -19,7 +19,7 @@ class PlainHttpForwardingTest {
     fun parsesOnlySafeAbsoluteFormGetAndHeadRequests() {
         val credential = Base64.getEncoder().encodeToString("net2share:session-token".toByteArray())
         val parsed = PlainHttpRequestParser.parse(
-            "GET http://Example.com/resource?q=1 HTTP/1.1\r\n" +
+            ("GET http://Example.com/resource?q=1 HTTP/1.1\r\n" +
                 "Host: example.com:80\r\n" +
                 "Proxy-Authorization: Basic $credential\r\n" +
                 "Accept: text/html\r\n" +
@@ -27,7 +27,7 @@ class PlainHttpForwardingTest {
                 "Authorization: Bearer origin-secret\r\n" +
                 "Cookie: session=private\r\n" +
                 "X-Forwarded-For: 192.0.2.9\r\n" +
-                "Connection: keep-alive\r\n\r\n".toByteArray(Charsets.US_ASCII),
+                "Connection: keep-alive\r\n\r\n").toByteArray(Charsets.US_ASCII),
         ) as PlainHttpParseResult.Valid
         val head = PlainHttpRequestParser.parse(
             "HEAD http://example.com HTTP/1.0\r\n\r\n".toByteArray(Charsets.US_ASCII),
