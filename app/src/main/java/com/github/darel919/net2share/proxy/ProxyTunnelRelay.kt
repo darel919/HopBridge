@@ -15,12 +15,14 @@ internal class ProxyTunnelRelay(
     private val clientInput: InputStream,
     private val upstream: Socket,
     private val relayExecutor: Executor,
+    private val flowSchedulers: ProxyFlowSchedulers,
     private val reserveBytes: (Int) -> Int,
     private val limitExhausted: () -> Boolean,
     private val onBytes: (toInternet: Boolean, count: Int) -> Unit,
     private val onByteLimit: () -> Unit,
     private val onComplete: () -> Unit,
 ) {
+    private val flow = ProxyFlow()
     private val finishedDirections = AtomicInteger(0)
     private val lastActivity = AtomicLong(System.nanoTime())
     private val closed = AtomicBoolean(false)
@@ -62,8 +64,15 @@ internal class ProxyTunnelRelay(
                     finish()
                     return
                 }
-                output.write(buffer, 0, allowed)
-                output.flush()
+                val wrote = if (toInternet) {
+                    flowSchedulers.writeToInternet(flow, output, buffer, 0, allowed)
+                } else {
+                    flowSchedulers.writeFromInternet(flow, output, buffer, 0, allowed)
+                }
+                if (!wrote) {
+                    finish()
+                    return
+                }
                 lastActivity.set(System.nanoTime())
                 onBytes(toInternet, allowed)
                 if (allowed < count || limitExhausted()) {
@@ -83,6 +92,7 @@ internal class ProxyTunnelRelay(
 
     private fun finish() {
         if (!closed.compareAndSet(false, true)) return
+        flowSchedulers.cancel(flow)
         runCatching { client.close() }
         runCatching { upstream.close() }
         onComplete()

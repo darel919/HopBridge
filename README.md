@@ -2,7 +2,7 @@
 
 # net2share
 
-net2share is an original Android app licensed under AGPL-3.0-only. It starts a protected Android local-only hotspot and lets guests set up an authenticated HTTP CONNECT proxy by pasting one Proxy Auto-Configuration (PAC) URL. One client can be approved per session. Tailscale remains external to net2share.
+net2share is an original Android app licensed under AGPL-3.0-only. It starts a protected Android local-only hotspot and lets guests set up an authenticated HTTP proxy through Proxy Auto-Configuration (PAC) or manual settings. HTTPS CONNECT is the default; the owner can optionally enable limited public HTTP forwarding. One client can be approved per session. Tailscale remains external to net2share.
 
 ## Build
 
@@ -20,7 +20,7 @@ After installing net2share, open Android's Quick Settings tile editor and add **
 
 Join the hotspot, scan the setup QR code, and copy the PAC URL into the device’s automatic proxy settings. The offline setup page also shows manual host and port settings for clients that cannot use PAC. PAC and proxy authentication compatibility still need device testing. net2share supports CONNECT to public HTTPS destinations on port 443 and does not inspect TLS. It does not support UDP, QUIC, raw IP forwarding, SOCKS, WPAD, or apps that ignore proxy settings. The app monitors the current Android network and pauses when it detects a change; it cannot prove or enforce a particular VPN exit.
 
-The proxy is fail-closed if Android does not expose exactly one distinct local hotspot address. An app-generated session password and an owner approval are required before an outbound connection is attempted. An optional operator-controlled HTTPS probe can observe one source address and gate proxy traffic on a fresh response; it does not enforce a VPN exit or prevent changes between checks. Stop sharing from the app or ongoing notification. Client proxy settings can persist after disconnect; use the [client setup guide](docs/client-setup.md) and [rollback guide](docs/client-rollback.md).
+The proxy is fail-closed if Android does not expose exactly one distinct local hotspot address. An app-generated session password and an owner approval are required before an outbound connection is attempted. An optional owner setting can enable plain HTTP forwarding for bodyless GET and HEAD requests to public port 80 destinations; it is off by default and HTTP content is not encrypted. HTTPS CONNECT on port 443 remains available. An optional operator-controlled HTTPS probe can observe one source address and gate proxy traffic on a fresh response; it does not enforce a VPN exit or prevent changes between checks. Stop sharing from the app or ongoing notification. Client proxy settings can persist after disconnect; use the [client setup guide](docs/client-setup.md) and [rollback guide](docs/client-rollback.md).
 
 Physical Android devices, client platforms, VPN exit behavior, and throughput still need validation. Android firmware must expose an unambiguous local hotspot interface through `NetworkInterface` before the proxy can start. See the [milestone-zero report](docs/milestone-zero-report.md) and [implementation handoff](docs/implementation-handoff.md).
 

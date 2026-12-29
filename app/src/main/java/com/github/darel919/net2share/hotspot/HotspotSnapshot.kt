@@ -15,6 +15,7 @@ internal sealed interface HotspotSnapshot {
         val sessionId: Long,
         val ssid: String,
         val passphrase: String,
+        val customCredentialsConfirmed: Boolean,
         val proxyHost: String,
         val proxyPort: Int,
         val proxyPassword: String,
@@ -40,12 +41,15 @@ internal sealed interface HotspotSnapshot {
     ) : HotspotSnapshot {
         val hasExchangedBytes: Boolean
             get() = bytesToInternet > 0L || bytesFromInternet > 0L
+
+        override fun toString(): String = "Active(<redacted>)"
     }
 
     data class Paused(
         val sessionId: Long,
         val ssid: String,
         val passphrase: String,
+        val customCredentialsConfirmed: Boolean,
         val proxyHost: String,
         val proxyPort: Int,
         val helpUrl: String,
@@ -63,7 +67,9 @@ internal sealed interface HotspotSnapshot {
         val elapsedMillis: Long,
         val diagnostics: ProxyDiagnosticSnapshot,
         val setup: SetupServiceStatus,
-    ) : HotspotSnapshot
+    ) : HotspotSnapshot {
+        override fun toString(): String = "Paused(<redacted>)"
+    }
 
     data class Failed(
         val message: String,
@@ -88,7 +94,9 @@ internal sealed interface LocalHotspotEvent {
     data class Ready(
         val ssid: String,
         val passphrase: String,
-    ) : LocalHotspotEvent
+    ) : LocalHotspotEvent {
+        override fun toString(): String = "Ready(<redacted>)"
+    }
 
     data class Failed(
         val message: String,

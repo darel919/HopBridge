@@ -35,6 +35,7 @@ internal class LocalOnlyHotspotSession(
     private var localAddresses: Set<java.net.InetAddress> = emptySet()
     private var sessionSsid: String? = null
     private var sessionPassphrase: String? = null
+    private var sessionCustomCredentialsConfirmed = false
     private var sessionStartedAt = 0L
     private var runtimeReady: RuntimeReady? = null
     private var uplink: UplinkSelection? = null
@@ -63,6 +64,7 @@ internal class LocalOnlyHotspotSession(
         byteLimit: Long?,
         verificationEndpoint: String?,
         pacEnabled: Boolean,
+        plainHttpForwardingEnabled: Boolean,
     ) {
         if (currentSnapshot == HotspotSnapshot.Starting || currentSnapshot is HotspotSnapshot.Active) return
         val sessionId = epoch.advance()
@@ -87,6 +89,7 @@ internal class LocalOnlyHotspotSession(
             byteLimit = byteLimit,
             verificationEndpoint = verificationEndpoint?.takeIf(String::isNotBlank),
             pacEnabled = pacEnabled,
+            plainHttpForwardingEnabled = plainHttpForwardingEnabled,
             initialUplink = startupContext.initialUplink,
             credentials = startupContext.credentials,
             initialWifiNetworks = startupContext.initialWifiNetworks,
@@ -214,6 +217,18 @@ internal class LocalOnlyHotspotSession(
         }
     }
 
+    fun setPlainHttpForwardingEnabled(enabled: Boolean) {
+        runtime.setPlainHttpForwardingEnabled(enabled)
+        when (val snapshot = currentSnapshot) {
+            is HotspotSnapshot.Active -> refresh()
+            is HotspotSnapshot.Paused -> publishIfCurrent(
+                epoch.current(),
+                snapshot.copy(setup = runtime.setupStatus()),
+            )
+            else -> Unit
+        }
+    }
+
     fun refresh(sampleBandwidth: Boolean = false) {
         val active = currentSnapshot as? HotspotSnapshot.Active ?: return
         val currentUplink = uplink ?: return
@@ -279,6 +294,9 @@ internal class LocalOnlyHotspotSession(
         localAddresses = resolution.localAddresses
         sessionSsid = event.ssid
         sessionPassphrase = event.passphrase
+        sessionCustomCredentialsConfirmed = options.credentials?.let {
+            it.ssid == event.ssid && it.passphrase == event.passphrase
+        } == true
         sessionStartedAt = SystemClock.elapsedRealtime()
         val upstreamBlock = startupUpstreamBlock(options, uplinkCheck)
         if (upstreamBlock != null) {
@@ -296,6 +314,7 @@ internal class LocalOnlyHotspotSession(
             options.byteLimit,
             options.verificationEndpoint,
             options.pacEnabled,
+            options.plainHttpForwardingEnabled,
         )
         if (result.isFailure) {
             fail(sessionId, result.exceptionOrNull()?.message ?: "The local proxy could not start.")
@@ -340,6 +359,7 @@ internal class LocalOnlyHotspotSession(
             byteLimit = options.byteLimit,
             verificationEndpoint = options.verificationEndpoint,
             pacEnabled = options.pacEnabled,
+            plainHttpForwardingEnabled = options.plainHttpForwardingEnabled,
         )
         val unavailableMessage = setup.unavailableReason?.let { " $it" }.orEmpty()
         val metrics = checkNotNull(runtime.proxySnapshot())
@@ -349,6 +369,7 @@ internal class LocalOnlyHotspotSession(
                 sessionId = sessionId,
                 ssid = checkNotNull(sessionSsid),
                 passphrase = checkNotNull(sessionPassphrase),
+                customCredentialsConfirmed = sessionCustomCredentialsConfirmed,
                 proxyHost = currentBinding.hostAddress,
                 proxyPort = DEFAULT_PROXY_PORT,
                 helpUrl = setup.setupUrl.orEmpty(),
@@ -415,6 +436,7 @@ internal class LocalOnlyHotspotSession(
                 sessionId = active.sessionId,
                 ssid = active.ssid,
                 passphrase = active.passphrase,
+                customCredentialsConfirmed = active.customCredentialsConfirmed,
                 proxyHost = active.proxyHost,
                 proxyPort = active.proxyPort,
                 helpUrl = setup.setupUrl.orEmpty(),
@@ -470,6 +492,7 @@ internal class LocalOnlyHotspotSession(
                 sessionId = existingSessionId,
                 ssid = checkNotNull(sessionSsid),
                 passphrase = checkNotNull(sessionPassphrase),
+                customCredentialsConfirmed = sessionCustomCredentialsConfirmed,
                 proxyHost = ready.proxyHost,
                 proxyPort = ready.proxyPort,
                 proxyPassword = ready.proxyPassword,
@@ -510,6 +533,7 @@ internal class LocalOnlyHotspotSession(
     private fun clearSessionSecrets() {
         sessionSsid = null
         sessionPassphrase = null
+        sessionCustomCredentialsConfirmed = false
         runtimeReady = null
         binding = null
         localAddresses = emptySet()
@@ -555,6 +579,7 @@ internal class LocalOnlyHotspotSession(
         val byteLimit: Long?,
         val verificationEndpoint: String?,
         val pacEnabled: Boolean,
+        val plainHttpForwardingEnabled: Boolean,
         val initialUplink: UplinkSelection?,
         val credentials: HotspotCredentials?,
         val initialWifiNetworks: Set<Network>,

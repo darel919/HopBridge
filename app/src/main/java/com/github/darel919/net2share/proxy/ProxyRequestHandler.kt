@@ -19,6 +19,8 @@ internal class ProxyRequestHandler(
     private val onEvent: (ProxyEvent) -> Unit,
     private val isClosed: () -> Boolean,
     private val isTrafficAllowed: () -> Boolean,
+    private val isPlainHttpForwardingEnabled: () -> Boolean,
+    private val flowSchedulers: ProxyFlowSchedulers,
     private val dnsPool: ThreadPoolExecutor,
     private val relayPool: ThreadPoolExecutor,
     private val registerSocket: (Socket) -> Boolean,
@@ -30,9 +32,13 @@ internal class ProxyRequestHandler(
     private val onClientComplete: (Socket) -> Unit,
     private val onTunnelStarted: () -> Unit,
     private val onTunnelComplete: (Socket, Socket, InetAddress) -> Unit,
+    private val onHttpRequestStarted: (ProxyFlow, Socket, Socket) -> Boolean,
+    private val onHttpRequestComplete: (ProxyFlow, Socket, Socket, InetAddress, Boolean) -> Unit,
 ) {
     fun handle() {
         var outbound: Socket? = null
+        var relayFlow: ProxyFlow? = null
+        var httpRelayRegistered = false
         var tunnelStarted = false
         var authenticatedPeer = false
         try {
@@ -49,73 +55,66 @@ internal class ProxyRequestHandler(
                 respond(client, 503, "Service Unavailable", "The external source check is not ready yet.")
                 return
             }
-            when (val parsed = ConnectRequestParser.parse(headerBytes)) {
-                is ConnectParseResult.Rejected -> {
-                    diagnostics.record(parsed.category)
-                    respond(client, parsed.status, reason(parsed.status), reasonBody(parsed.status), parsed.status == 407)
+            if (PlainHttpRequestParser.isCandidate(headerBytes)) {
+                if (!isPlainHttpForwardingEnabled()) {
+                    diagnostics.record("plain_http_disabled")
+                    respond(client, 405, "Method Not Allowed", "Public HTTP forwarding is disabled by the owner.")
                     return
                 }
-                is ConnectParseResult.Valid -> {
-                    val request = parsed.request
-                    if (request.port != 443) {
-                        diagnostics.record("destination_denied")
-                        respond(client, 403, "Forbidden", "Only public HTTPS on port 443 is allowed.")
+                when (val parsed = PlainHttpRequestParser.parse(headerBytes)) {
+                    is PlainHttpParseResult.Rejected -> {
+                        diagnostics.record(parsed.category)
+                        respond(client, parsed.status, reason(parsed.status), reasonBody(parsed.status), parsed.status == 407)
                         return
                     }
-                    when (access.authorize(client.inetAddress, request.credential)) {
-                        PeerAccessDecision.Denied -> {
-                            diagnostics.record("peer_denied")
-                            respond(client, 407, "Proxy Authentication Required", "Enter this session's proxy password.", true)
-                            return
+                    is PlainHttpParseResult.Valid -> {
+                        val request = parsed.request
+                        if (!authorizePeer(request.credential)) return
+                        authenticatedPeer = true
+                        outbound = connectToRequestDestination(request.host, request.port)
+                        if (outbound == null) return
+                        client.soTimeout = SOCKET_READ_TIMEOUT_MILLIS
+                        outbound.soTimeout = SOCKET_READ_TIMEOUT_MILLIS
+                        val flow = ProxyFlow()
+                        relayFlow = flow
+                        if (!onHttpRequestStarted(flow, client, outbound)) return
+                        httpRelayRegistered = true
+                        tunnelStarted = startPlainHttpRelay(request, outbound, flow)
+                        if (tunnelStarted) {
+                            relayFlow = null
+                            outbound = null
                         }
-                        PeerAccessDecision.PendingApproval -> {
-                            diagnostics.record("approval_required")
-                            onEvent(ProxyEvent.AccessChanged)
-                            respond(client, 503, "Service Unavailable", "Approve this device in net2share, then retry.")
-                            return
-                        }
-                        PeerAccessDecision.Approved -> authenticatedPeer = true
                     }
-                    val destinations = when (val resolution = resolveDestinations(request.host)) {
-                        is DestinationResolution.Allowed -> resolution.addresses
-                        DestinationResolution.Blocked -> {
+                }
+            } else {
+                when (val parsed = ConnectRequestParser.parse(headerBytes)) {
+                    is ConnectParseResult.Rejected -> {
+                        diagnostics.record(parsed.category)
+                        respond(client, parsed.status, reason(parsed.status), reasonBody(parsed.status), parsed.status == 407)
+                    }
+                    is ConnectParseResult.Valid -> {
+                        val request = parsed.request
+                        if (request.port != 443) {
                             diagnostics.record("destination_denied")
-                            respond(client, 403, "Forbidden", "This destination is not allowed.")
+                            respond(client, 403, "Forbidden", "Only public HTTPS on port 443 is allowed.")
                             return
                         }
-                        DestinationResolution.TimedOut -> {
-                            diagnostics.record("request_timeout")
-                            respond(client, 504, "Gateway Timeout", "Destination lookup timed out.")
-                            return
+                        if (!authorizePeer(request.credential)) return
+                        authenticatedPeer = true
+                        outbound = connectToRequestDestination(request.host, request.port)
+                        if (outbound == null) return
+                        client.soTimeout = SOCKET_READ_TIMEOUT_MILLIS
+                        outbound.soTimeout = SOCKET_READ_TIMEOUT_MILLIS
+                        client.getOutputStream().write(CONNECT_ESTABLISHED)
+                        client.getOutputStream().flush()
+                        onTunnelStarted()
+                        tunnelStarted = startTunnel(client, clientInput, outbound, client.inetAddress)
+                        if (!tunnelStarted) {
+                            diagnostics.record("relay_capacity_rejected")
+                            respond(client, 503, "Service Unavailable", "The proxy is busy.")
                         }
-                        DestinationResolution.Failed -> {
-                            diagnostics.record("upstream_failure")
-                            respond(client, 502, "Bad Gateway", "Destination lookup failed.")
-                            return
-                        }
+                        outbound = null
                     }
-                    val connection = connectToDestination(destinations)
-                    outbound = connection.socket
-                    if (outbound == null) {
-                        diagnostics.record("upstream_failure")
-                        if (connection.timedOut) {
-                            respond(client, 504, "Gateway Timeout", "The upstream connection timed out.")
-                        } else {
-                            respond(client, 502, "Bad Gateway", "The upstream connection failed.")
-                        }
-                        return
-                    }
-                    client.soTimeout = SOCKET_READ_TIMEOUT_MILLIS
-                    outbound.soTimeout = SOCKET_READ_TIMEOUT_MILLIS
-                    client.getOutputStream().write(CONNECT_ESTABLISHED)
-                    client.getOutputStream().flush()
-                    onTunnelStarted()
-                    tunnelStarted = startTunnel(client, clientInput, outbound, client.inetAddress)
-                    if (!tunnelStarted) {
-                        diagnostics.record("relay_capacity_rejected")
-                        respond(client, 503, "Service Unavailable", "The proxy is busy.")
-                    }
-                    outbound = null
                 }
             }
         } catch (failure: SocketTimeoutException) {
@@ -127,13 +126,122 @@ internal class ProxyRequestHandler(
             diagnostics.record("request_failure")
             respond(client, 502, "Bad Gateway", "The proxy could not complete the request.")
         } finally {
-            outbound?.let(releaseOutboundSocket)
-            if (authenticatedPeer && !tunnelStarted) {
-                access.complete(client.inetAddress)
-                onEvent(ProxyEvent.AccessChanged)
+            if (!tunnelStarted) {
+                val flow = relayFlow
+                val upstream = outbound
+                if (httpRelayRegistered && flow != null && upstream != null) {
+                    flowSchedulers.cancel(flow)
+                    onHttpRequestComplete(flow, client, upstream, client.inetAddress, true)
+                } else {
+                    flow?.let(flowSchedulers::cancel)
+                    upstream?.let(releaseOutboundSocket)
+                    if (authenticatedPeer) {
+                        access.complete(client.inetAddress)
+                        onEvent(ProxyEvent.AccessChanged)
+                    }
+                    onClientComplete(client)
+                }
             }
-            if (!tunnelStarted) onClientComplete(client)
         }
+    }
+
+    private fun authorizePeer(credential: String?): Boolean = when (access.authorize(client.inetAddress, credential)) {
+        PeerAccessDecision.Denied -> {
+            diagnostics.record("peer_denied")
+            respond(client, 407, "Proxy Authentication Required", "Enter this session's proxy password.", true)
+            false
+        }
+        PeerAccessDecision.PendingApproval -> {
+            diagnostics.record("approval_required")
+            onEvent(ProxyEvent.AccessChanged)
+            respond(client, 503, "Service Unavailable", "Approve this device in net2share, then retry.")
+            false
+        }
+        PeerAccessDecision.Approved -> true
+    }
+
+    private fun connectToRequestDestination(host: String, port: Int): Socket? {
+        val destinations = resolveAllowedDestinations(host) ?: return null
+        val connection = connectToDestination(destinations, port)
+        val socket = connection.socket
+        if (socket != null) return socket
+        diagnostics.record("upstream_failure")
+        if (connection.timedOut) {
+            respond(client, 504, "Gateway Timeout", "The upstream connection timed out.")
+        } else {
+            respond(client, 502, "Bad Gateway", "The upstream connection failed.")
+        }
+        return null
+    }
+
+    private fun resolveAllowedDestinations(host: String): List<InetAddress>? = when (val resolution = resolveDestinations(host)) {
+        is DestinationResolution.Allowed -> resolution.addresses
+        DestinationResolution.Blocked -> {
+            diagnostics.record("destination_denied")
+            respond(client, 403, "Forbidden", "This destination is not allowed.")
+            null
+        }
+        DestinationResolution.TimedOut -> {
+            diagnostics.record("request_timeout")
+            respond(client, 504, "Gateway Timeout", "Destination lookup timed out.")
+            null
+        }
+        DestinationResolution.Failed -> {
+            diagnostics.record("upstream_failure")
+            respond(client, 502, "Bad Gateway", "Destination lookup failed.")
+            null
+        }
+    }
+
+    private fun startPlainHttpRelay(
+        request: PlainHttpForwardRequest,
+        upstream: Socket,
+        flow: ProxyFlow,
+    ): Boolean {
+        if (!isTrafficAllowed() || !isPlainHttpForwardingEnabled()) return false
+        val requestBytes = request.toUpstreamBytes()
+        if (!forwardPlainHttpRequest(requestBytes, upstream, flow)) return false
+        ProxyHttpResponseRelay(
+            client = client,
+            upstream = upstream,
+            method = request.method,
+            relayExecutor = relayPool,
+            flow = flow,
+            flowSchedulers = flowSchedulers,
+            isClosed = isClosed,
+            isTrafficAllowed = isTrafficAllowed,
+            reserveBytes = reserveBytes,
+            limitExhausted = limitExhausted,
+            onBytes = onBytes,
+            onByteLimit = onByteLimit,
+            diagnostics = diagnostics,
+            onComplete = { onHttpRequestComplete(flow, client, upstream, client.inetAddress, false) },
+        ).start()
+        return true
+    }
+
+    private fun forwardPlainHttpRequest(bytes: ByteArray, upstream: Socket, flow: ProxyFlow): Boolean {
+        if (!isTrafficAllowed() || !isPlainHttpForwardingEnabled()) return false
+        val reserved = reserveBytes(bytes.size)
+        if (reserved < bytes.size) {
+            onByteLimit()
+            return false
+        }
+        if (!isTrafficAllowed() || !isPlainHttpForwardingEnabled()) return false
+        val output = upstream.getOutputStream()
+        var offset = 0
+        while (offset < bytes.size) {
+            if (!isTrafficAllowed() || !isPlainHttpForwardingEnabled()) return false
+            val length = minOf(RESPONSE_BUFFER_SIZE, bytes.size - offset)
+            if (!flowSchedulers.writeToInternet(flow, output, bytes, offset, length)) return false
+            onBytes(true, length)
+            offset += length
+        }
+        if (limitExhausted()) {
+            onByteLimit()
+            return false
+        }
+        return true
     }
 
     private fun resolveDestinations(host: String): DestinationResolution {
@@ -157,7 +265,7 @@ internal class ProxyRequestHandler(
         return DestinationResolution.Allowed(resolved.distinctBy { it.address.toList() })
     }
 
-    private fun connectToDestination(destinations: List<InetAddress>): ConnectionResult {
+    private fun connectToDestination(destinations: List<InetAddress>, port: Int): ConnectionResult {
         val deadline = System.nanoTime() + CONNECT_TIMEOUT_MILLIS * 1_000_000L
         destinations.forEach { address ->
             if (isClosed()) return ConnectionResult(null, false)
@@ -168,7 +276,7 @@ internal class ProxyRequestHandler(
                 .toInt()
             var pendingSocket: Socket? = null
             try {
-                val socket = outboundNetwork.connect(address, 443, timeoutMillis) { created ->
+                val socket = outboundNetwork.connect(address, port, timeoutMillis) { created ->
                     pendingSocket = created
                     registerSocket(created)
                 }
@@ -201,6 +309,7 @@ internal class ProxyRequestHandler(
             clientInput = clientInput,
             upstream = outbound,
             relayExecutor = relayPool,
+            flowSchedulers = flowSchedulers,
             reserveBytes = reserveBytes,
             limitExhausted = limitExhausted,
             onBytes = onBytes,
@@ -266,6 +375,7 @@ internal class ProxyRequestHandler(
         const val DNS_TIMEOUT_MILLIS = 10_000
         const val MAX_DNS_ADDRESSES = 16
         const val SOCKET_READ_TIMEOUT_MILLIS = 30_000
+        const val RESPONSE_BUFFER_SIZE = 8 * 1024
         val CONNECT_ESTABLISHED = "HTTP/1.1 200 Connection Established\r\n\r\n".toByteArray(Charsets.US_ASCII)
     }
 }

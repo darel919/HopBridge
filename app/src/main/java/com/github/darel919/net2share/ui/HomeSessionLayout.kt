@@ -31,6 +31,7 @@ internal fun HomeSessionLayout(
     onDetails: () -> Unit,
     onSource: () -> Unit,
     onPacEnabledChange: (Boolean) -> Unit,
+    onPlainHttpForwardingEnabledChange: (Boolean) -> Unit,
     onApprove: () -> Unit,
     onReject: () -> Unit,
     setupAddressChanged: Boolean,
@@ -56,6 +57,7 @@ internal fun HomeSessionLayout(
             onDetails = onDetails,
             onSource = onSource,
             onPacEnabledChange = onPacEnabledChange,
+            onPlainHttpForwardingEnabledChange = onPlainHttpForwardingEnabledChange,
             onApprove = onApprove,
             onReject = onReject,
             setupAddressChanged = setupAddressChanged,
@@ -75,6 +77,7 @@ private fun HomeSessionContent(
     onDetails: () -> Unit,
     onSource: () -> Unit,
     onPacEnabledChange: (Boolean) -> Unit,
+    onPlainHttpForwardingEnabledChange: (Boolean) -> Unit,
     onApprove: () -> Unit,
     onReject: () -> Unit,
     setupAddressChanged: Boolean,
@@ -100,6 +103,7 @@ private fun HomeSessionContent(
                     wide,
                     setupAddressChanged,
                     onPacEnabledChange,
+                    onPlainHttpForwardingEnabledChange,
                     onApprove,
                     onReject,
                 )
@@ -122,6 +126,7 @@ private fun ActiveSessionContent(
     wide: Boolean,
     setupAddressChanged: Boolean,
     onPacEnabledChange: (Boolean) -> Unit,
+    onPlainHttpForwardingEnabledChange: (Boolean) -> Unit,
     onApprove: () -> Unit,
     onReject: () -> Unit,
 ) {
@@ -133,14 +138,14 @@ private fun ActiveSessionContent(
             }
             Column(Modifier.weight(1.15f), verticalArrangement = Arrangement.spacedBy(18.dp)) {
                 HotspotReservationCard(active.ssid, active.passphrase)
-                SetupAndQrPanel(active, setupAddressChanged, onPacEnabledChange)
+                SetupAndQrPanel(active, setupAddressChanged, onPacEnabledChange, onPlainHttpForwardingEnabledChange)
             }
         }
     } else {
         Column(verticalArrangement = Arrangement.spacedBy(18.dp)) {
             if (active.approvalPending) ApprovalPanel(active.approvalAgeMillis, onApprove, onReject)
             HotspotReservationCard(active.ssid, active.passphrase)
-            SetupAndQrPanel(active, setupAddressChanged, onPacEnabledChange)
+            SetupAndQrPanel(active, setupAddressChanged, onPacEnabledChange, onPlainHttpForwardingEnabledChange)
             SessionMetricsPanel(active)
         }
     }

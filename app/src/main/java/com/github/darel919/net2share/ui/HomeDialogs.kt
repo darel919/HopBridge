@@ -2,19 +2,28 @@ package com.github.darel919.net2share.ui
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import com.github.darel919.net2share.hotspot.HotspotCustomizationAvailability
 import com.github.darel919.net2share.hotspot.HotspotSettings
+import com.github.darel919.net2share.hotspot.HotspotSettingsValidation
+import com.github.darel919.net2share.hotspot.HotspotSettingsValidator
 import com.github.darel919.net2share.hotspot.HotspotSnapshot
 import com.github.darel919.net2share.update.UpdateUiState
 
@@ -24,6 +33,8 @@ internal fun HomeDialogLayer(
     updateState: UpdateUiState,
     notice: SetupNotice?,
     hotspotSettings: HotspotSettings,
+    rememberHotspotCredentials: Boolean,
+    rememberedHotspotCredentialsUnavailable: Boolean,
     customizationAvailability: HotspotCustomizationAvailability,
     keepScreenOn: Boolean,
     showSettings: Boolean,
@@ -38,6 +49,7 @@ internal fun HomeDialogLayer(
     endpointInvalid: Boolean,
     endpointFocusRequester: FocusRequester,
     onHotspotSettingsChange: (HotspotSettings) -> Unit,
+    onRememberHotspotCredentialsChange: (Boolean) -> Unit,
     onKeepScreenOn: (Boolean) -> Unit,
     onAdvancedOptionsChange: (Boolean) -> Unit,
     onLimitEnabled: (Boolean) -> Unit,
@@ -59,6 +71,8 @@ internal fun HomeDialogLayer(
     if (showSettings) SettingsDialog(
         snapshot,
         hotspotSettings,
+        rememberHotspotCredentials,
+        rememberedHotspotCredentialsUnavailable,
         customizationAvailability,
         keepScreenOn,
         showAdvancedOptions,
@@ -69,6 +83,7 @@ internal fun HomeDialogLayer(
         endpointInvalid,
         endpointFocusRequester,
         onHotspotSettingsChange,
+        onRememberHotspotCredentialsChange,
         onKeepScreenOn,
         onAdvancedOptionsChange,
         onLimitEnabled,
@@ -103,6 +118,8 @@ internal fun HomeDialogLayer(
 private fun SettingsDialog(
     snapshot: HotspotSnapshot,
     hotspotSettings: HotspotSettings,
+    rememberHotspotCredentials: Boolean,
+    rememberedHotspotCredentialsUnavailable: Boolean,
     customizationAvailability: HotspotCustomizationAvailability,
     keepScreenOn: Boolean,
     showAdvancedOptions: Boolean,
@@ -113,6 +130,7 @@ private fun SettingsDialog(
     endpointInvalid: Boolean,
     endpointFocusRequester: FocusRequester,
     onHotspotSettingsChange: (HotspotSettings) -> Unit,
+    onRememberHotspotCredentialsChange: (Boolean) -> Unit,
     onKeepScreenOn: (Boolean) -> Unit,
     onAdvancedOptionsChange: (Boolean) -> Unit,
     onLimitEnabled: (Boolean) -> Unit,
@@ -124,6 +142,8 @@ private fun SettingsDialog(
 ) {
     val active = snapshot as? HotspotSnapshot.Active
     val paused = snapshot as? HotspotSnapshot.Paused
+    val validCustomCredentials = HotspotSettingsValidator.validate(hotspotSettings) is HotspotSettingsValidation.Custom
+    val confirmedCustomSession = active?.customCredentialsConfirmed == true || paused?.customCredentialsConfirmed == true
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text("Settings") },
@@ -136,6 +156,25 @@ private fun SettingsDialog(
                     active != null -> HotspotReservationCard(active.ssid, active.passphrase)
                     paused != null -> HotspotReservationCard(paused.ssid, paused.passphrase)
                     else -> HotspotSettingsCard(hotspotSettings, customizationAvailability, onHotspotSettingsChange)
+                }
+                if (customizationAvailability.available || rememberHotspotCredentials || rememberedHotspotCredentialsUnavailable || confirmedCustomSession) {
+                    RememberHotspotCredentialsControl(
+                        enabled = rememberHotspotCredentials,
+                        canEnable = rememberHotspotCredentials || validCustomCredentials || confirmedCustomSession,
+                        storeUnavailable = rememberedHotspotCredentialsUnavailable,
+                        onChange = onRememberHotspotCredentialsChange,
+                    )
+                }
+                active?.setup?.pacUrl?.let { pacUrl ->
+                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Text("Current live PAC URL", style = MaterialTheme.typography.labelMedium)
+                        SelectionContainer { Text(pacUrl, style = MaterialTheme.typography.bodySmall) }
+                        Text(
+                            "Reconnect with this session’s PAC URL. Saved Wi-Fi details do not restore an older PAC address; owner approval and proxy authentication still apply.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
                 }
                 if (snapshot == HotspotSnapshot.Idle || snapshot is HotspotSnapshot.Failed || snapshot is HotspotSnapshot.Finished) {
                     IdleGuidance(
@@ -165,6 +204,40 @@ private fun SettingsDialog(
             }
         },
     )
+}
+
+@Composable
+private fun RememberHotspotCredentialsControl(
+    enabled: Boolean,
+    canEnable: Boolean,
+    storeUnavailable: Boolean,
+    onChange: (Boolean) -> Unit,
+) {
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        Switch(
+            checked = enabled,
+            enabled = canEnable,
+            onCheckedChange = onChange,
+            modifier = Modifier.semantics { contentDescription = "Remember Wi-Fi name and password on this host only" },
+        )
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Text("Remember Wi-Fi name and password on this host only")
+            Text(
+                if (storeUnavailable) {
+                    "Saved details cannot be used on this device right now. Turn off remembering to remove them. Sharing never starts automatically."
+                } else if (enabled) {
+                    "Android Keystore encryption protects the saved details. The active reservation stays unchanged, and sharing never starts automatically."
+                } else {
+                    "After Android confirms a custom reservation, net2share saves its actual details here. Sharing never starts automatically."
+                },
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+    }
 }
 
 @Composable

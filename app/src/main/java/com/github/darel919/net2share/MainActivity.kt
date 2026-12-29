@@ -30,6 +30,10 @@ import com.github.darel919.net2share.hotspot.HotspotSnapshotObserver
 import com.github.darel919.net2share.hotspot.LocalOnlyHotspotService
 import com.github.darel919.net2share.hotspot.QuickSettingsRequestClaim
 import com.github.darel919.net2share.hotspot.QuickSettingsTileRequestGate
+import com.github.darel919.net2share.hotspot.RememberedHotspotCredentialsCoordinator
+import com.github.darel919.net2share.hotspot.RememberedHotspotCredentialsNotice
+import com.github.darel919.net2share.hotspot.RememberedHotspotCredentialsRead
+import com.github.darel919.net2share.hotspot.RememberedHotspotCredentialsState
 import com.github.darel919.net2share.proxy.ProxyDiagnosticReport
 import com.github.darel919.net2share.ui.HotspotHomeScreen
 import com.github.darel919.net2share.ui.Net2ShareTheme
@@ -50,11 +54,20 @@ class MainActivity : ComponentActivity() {
     private val keepScreenOn = mutableStateOf(false)
     private val idleUplinkLabel = mutableStateOf("Checking network")
     private val hotspotSettings = mutableStateOf(HotspotSettings())
+    private val rememberedCredentialsState = mutableStateOf(RememberedHotspotCredentialsState())
     private var hotspotService: LocalOnlyHotspotService? = null
     private var serviceBound = false
     private var selectedByteLimit: Long? = null
     private var selectedVerificationEndpoint: String? = null
     private var selectedHotspotSettings = HotspotSettings()
+    private val rememberedCredentialsCoordinator by lazy {
+        RememberedHotspotCredentialsCoordinator(
+            context = this,
+            isActivityCurrent = ::isCredentialActivityCurrent,
+            onStateChanged = { rememberedCredentialsState.value = it },
+            onNotice = ::showRememberedCredentialNotice,
+        )
+    }
     private var pendingDiagnosticsExport: String? = null
     private val quickSettingsRequestGate by lazy { QuickSettingsTileRequestGate(this) }
     private lateinit var updatePreferences: android.content.SharedPreferences
@@ -79,6 +92,7 @@ class MainActivity : ComponentActivity() {
 
     private val snapshotObserver: HotspotSnapshotObserver = { next ->
         snapshot.value = next
+        rememberedCredentialsCoordinator.snapshotChanged(next)
         processPendingQuickSettingsToggle(next)
         if (next == HotspotSnapshot.Idle || next is HotspotSnapshot.Finished) {
             UpdateScheduler.downloadAvailableAfterSession(this)
@@ -170,10 +184,7 @@ class MainActivity : ComponentActivity() {
             null
         }
         selectedVerificationEndpoint = savedInstanceState?.getString(STATE_VERIFICATION_ENDPOINT)
-        hotspotSettings.value = HotspotSettings(
-            ssid = savedInstanceState?.getString(STATE_HOTSPOT_SSID).orEmpty(),
-            passphrase = savedInstanceState?.getString(STATE_HOTSPOT_PASSPHRASE).orEmpty(),
-        )
+        restoreRememberedHotspotCredentials()
         selectedHotspotSettings = hotspotSettings.value
         pendingDiagnosticsExport = savedInstanceState?.getString(STATE_DIAGNOSTICS_EXPORT)
         quickSettingsRequestGate.restore(savedInstanceState)
@@ -190,8 +201,14 @@ class MainActivity : ComponentActivity() {
                     keepScreenOn = keepScreenOn.value,
                     idleUplinkLabel = idleUplinkLabel.value,
                     hotspotSettings = hotspotSettings.value,
+                    rememberHotspotCredentials = rememberedCredentialsState.value.enabled,
+                    rememberedHotspotCredentialsUnavailable = rememberedCredentialsState.value.unavailable,
                     customizationAvailability = HotspotCustomizationAvailability.current(),
-                    onHotspotSettingsChange = { hotspotSettings.value = it },
+                    onHotspotSettingsChange = {
+                        rememberedCredentialsCoordinator.draftChanged()
+                        hotspotSettings.value = it
+                    },
+                    onRememberHotspotCredentialsChange = ::setRememberHotspotCredentials,
                     onStart = { settings, byteLimit, verificationEndpoint ->
                         requestHotspotStart(settings, byteLimit, verificationEndpoint)
                     },
@@ -200,6 +217,7 @@ class MainActivity : ComponentActivity() {
                     onReject = ::rejectPeer,
                     onResume = { requestResume(allowMetered = false) },
                     onPacEnabledChange = ::setPacEnabled,
+                    onPlainHttpForwardingEnabledChange = ::setPlainHttpForwardingEnabled,
                     onKeepScreenOn = ::setKeepScreenOn,
                     onDismissNotice = { notice.value = null },
                     onNoticeAction = ::performNoticeAction,
@@ -216,8 +234,6 @@ class MainActivity : ComponentActivity() {
         outState.putBoolean(STATE_HAS_BYTE_LIMIT, selectedByteLimit != null)
         selectedByteLimit?.let { outState.putLong(STATE_BYTE_LIMIT, it) }
         outState.putString(STATE_VERIFICATION_ENDPOINT, selectedVerificationEndpoint)
-        outState.putString(STATE_HOTSPOT_SSID, hotspotSettings.value.ssid)
-        outState.putString(STATE_HOTSPOT_PASSPHRASE, hotspotSettings.value.passphrase)
         outState.putString(STATE_DIAGNOSTICS_EXPORT, pendingDiagnosticsExport)
         quickSettingsRequestGate.save(outState)
         super.onSaveInstanceState(outState)
@@ -272,8 +288,20 @@ class MainActivity : ComponentActivity() {
         super.onStop()
     }
 
+    override fun onDestroy() {
+        rememberedCredentialsCoordinator.destroy()
+        super.onDestroy()
+    }
+
     private fun requestHotspotStart(settings: HotspotSettings, byteLimit: Long?, verificationEndpoint: String?) {
         if (snapshot.value == HotspotSnapshot.Starting || snapshot.value is HotspotSnapshot.Active) return
+        if (rememberedCredentialsState.value.restorePending) {
+            notice.value = SetupNotice(
+                title = "Saved Wi-Fi details are loading",
+                message = "Wait for the saved details to load, then start sharing again.",
+            )
+            return
+        }
         val validation = HotspotSettingsValidator.validate(settings)
         if (validation is HotspotSettingsValidation.Invalid) {
             notice.value = SetupNotice("Check Wi-Fi details", validation.message)
@@ -437,9 +465,80 @@ class MainActivity : ComponentActivity() {
         service.setPacEnabled(enabled)
     }
 
+    private fun setPlainHttpForwardingEnabled(enabled: Boolean) {
+        val service = hotspotService
+        if (service == null) {
+            notice.value = SetupNotice(
+                title = "Sharing service unavailable",
+                message = "Reconnect to net2share before changing public HTTP forwarding.",
+            )
+            return
+        }
+        service.setPlainHttpForwardingEnabled(enabled)
+    }
+
     private fun setKeepScreenOn(enabled: Boolean) {
         keepScreenOn.value = enabled
         applyScreenOnFlag()
+    }
+
+    private fun restoreRememberedHotspotCredentials() {
+        rememberedCredentialsCoordinator.restore { result ->
+            when (result) {
+                RememberedHotspotCredentialsRead.Empty -> {
+                    hotspotSettings.value = HotspotSettings()
+                    selectedHotspotSettings = hotspotSettings.value
+                }
+                is RememberedHotspotCredentialsRead.Saved -> {
+                    if (HotspotCustomizationAvailability.current().available) {
+                        hotspotSettings.value = HotspotSettings(result.credentials.ssid, result.credentials.passphrase)
+                        selectedHotspotSettings = hotspotSettings.value
+                        rememberedCredentialsCoordinator.snapshotChanged(snapshot.value)
+                    }
+                }
+                RememberedHotspotCredentialsRead.Corrupt,
+                RememberedHotspotCredentialsRead.Unavailable -> Unit
+            }
+        }
+    }
+
+    private fun setRememberHotspotCredentials(enabled: Boolean) {
+        rememberedCredentialsCoordinator.setEnabled(enabled, hotspotSettings.value, snapshot.value)
+    }
+
+    private fun isCredentialActivityCurrent(): Boolean = !isFinishing && !isChangingConfigurations && !isDestroyed
+
+    private fun showRememberedCredentialNotice(reason: RememberedHotspotCredentialsNotice) {
+        notice.value = when (reason) {
+            RememberedHotspotCredentialsNotice.CorruptRecord -> SetupNotice(
+                title = "Saved Wi-Fi details could not be read",
+                message = "The saved details failed their integrity check and were not used. Enter them again; sharing will not start automatically.",
+            )
+            RememberedHotspotCredentialsNotice.Unavailable -> SetupNotice(
+                title = "Saved Wi-Fi details unavailable",
+                message = "Android could not unlock the saved details. They were not used. Turn off remembering to remove them, or enter the details again.",
+            )
+            RememberedHotspotCredentialsNotice.Unsupported -> SetupNotice(
+                title = "Saved Wi-Fi details unavailable",
+                message = "Custom Wi-Fi details are not supported on this Android version. Android will provide protected network details instead.",
+            )
+            RememberedHotspotCredentialsNotice.InvalidOptIn -> SetupNotice(
+                title = "Enter custom Wi-Fi details first",
+                message = "Enter a valid Wi-Fi name and password before asking net2share to remember them.",
+            )
+            RememberedHotspotCredentialsNotice.ClearFailed -> SetupNotice(
+                title = "Saved Wi-Fi details were not removed",
+                message = "The active hotspot reservation was left unchanged. Check app storage, then turn remembering off again.",
+            )
+            RememberedHotspotCredentialsNotice.SaveFailedAndCleared -> SetupNotice(
+                title = "Wi-Fi details not remembered",
+                message = "Android started the current reservation, but net2share could not save its details. The active hotspot is unchanged. Turn Remember on again to retry.",
+            )
+            RememberedHotspotCredentialsNotice.SaveFailedAndUnavailable -> SetupNotice(
+                title = "Wi-Fi details not remembered",
+                message = "Android started the current reservation, but net2share could not save or clear remembered details. The active hotspot is unchanged. Turn Remember off to retry removing them.",
+            )
+        }
     }
 
     private fun exportDiagnostics(counts: Map<String, Long>) {
@@ -531,8 +630,6 @@ class MainActivity : ComponentActivity() {
         const val STATE_HAS_BYTE_LIMIT = "net2share.pending_start.has_byte_limit"
         const val STATE_BYTE_LIMIT = "net2share.pending_start.byte_limit"
         const val STATE_VERIFICATION_ENDPOINT = "net2share.pending_start.verification_endpoint"
-        const val STATE_HOTSPOT_SSID = "net2share.pending_start.hotspot_ssid"
-        const val STATE_HOTSPOT_PASSPHRASE = "net2share.pending_start.hotspot_passphrase"
         const val STATE_DIAGNOSTICS_EXPORT = "net2share.pending_diagnostics_export"
     }
 }

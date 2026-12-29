@@ -37,6 +37,7 @@ internal fun SetupAndQrPanel(
     snapshot: HotspotSnapshot.Active,
     setupAddressChanged: Boolean,
     onPacEnabledChange: (Boolean) -> Unit,
+    onPlainHttpForwardingEnabledChange: (Boolean) -> Unit,
 ) {
     val setupUrl = snapshot.setup.setupUrl ?: snapshot.helpUrl.takeIf(String::isNotBlank)
     val observations = snapshot.setup.observations.takeIf { it.generation == snapshot.setup.generation }
@@ -54,11 +55,38 @@ internal fun SetupAndQrPanel(
             SessionQrSection(snapshot, setupUrl)
             snapshot.setup.pacUrl?.let { CopyButton("Copy PAC URL", "PAC URL", it, copyText) }
             PacToggle(snapshot.setup.pacEnabled, onPacEnabledChange)
+            PlainHttpForwardingToggle(
+                snapshot.setup.plainHttpForwardingEnabled,
+                onPlainHttpForwardingEnabledChange,
+            )
             ManualProxySettings(snapshot, setupUrl, copyText)
             TextButton(onClick = { showObservations = !showObservations }) {
                 Text(if (showObservations) "Hide setup activity" else "Show setup activity")
             }
             if (showObservations) SetupObservations(snapshot, observations)
+        }
+    }
+}
+
+@Composable
+private fun PlainHttpForwardingToggle(enabled: Boolean, onChange: (Boolean) -> Unit) {
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        Switch(
+            checked = enabled,
+            onCheckedChange = onChange,
+            modifier = Modifier.semantics { contentDescription = "Enable public HTTP forwarding" },
+        )
+        Column(Modifier.weight(1f)) {
+            Text("Public HTTP (unencrypted)", style = MaterialTheme.typography.titleSmall)
+            Text(
+                if (enabled) {
+                    "GET and HEAD only, to public sites on port 80. Requests and responses travel without TLS and can be read or changed in transit."
+                } else {
+                    "Off by default. HTTPS CONNECT on port 443 stays available."
+                },
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
         }
     }
 }

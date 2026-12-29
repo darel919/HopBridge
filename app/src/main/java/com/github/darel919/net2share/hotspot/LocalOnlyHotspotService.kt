@@ -106,6 +106,14 @@ class LocalOnlyHotspotService : Service() {
         session.setPacEnabled(enabled)
     }
 
+    fun setPlainHttpForwardingEnabled(enabled: Boolean) {
+        getSharedPreferences(PREFERENCES, Context.MODE_PRIVATE)
+            .edit()
+            .putBoolean(KEY_PLAIN_HTTP_FORWARDING_ENABLED, enabled)
+            .apply()
+        session.setPlainHttpForwardingEnabled(enabled)
+    }
+
     fun beginUpdateInstall(versionCode: Long): Boolean = UpdateOperationGate.beginInstall(this, publishedSnapshot, versionCode)
 
     fun resumeSharing(allowMetered: Boolean) {
@@ -167,7 +175,15 @@ class LocalOnlyHotspotService : Service() {
             session.failBeforeStart("Android could not show the sharing notification. Enable notifications and retry.")
             return
         }
-        session.start(prerequisiteFailure(settings), settings, allowMetered, byteLimit, verificationEndpoint, isPacEnabled())
+        session.start(
+            prerequisiteFailure(settings),
+            settings,
+            allowMetered,
+            byteLimit,
+            verificationEndpoint,
+            isPacEnabled(),
+            isPlainHttpForwardingEnabled(),
+        )
     }
 
     private fun prerequisiteFailure(settings: HotspotSettings): String? {
@@ -190,6 +206,9 @@ class LocalOnlyHotspotService : Service() {
         }
         return null
     }
+
+    private fun isPlainHttpForwardingEnabled(): Boolean = getSharedPreferences(PREFERENCES, Context.MODE_PRIVATE)
+        .getBoolean(KEY_PLAIN_HTTP_FORWARDING_ENABLED, PLAIN_HTTP_FORWARDING_DISABLED_BY_DEFAULT)
 
     private fun onSnapshotChanged(snapshot: HotspotSnapshot) {
         if (Looper.myLooper() != Looper.getMainLooper()) {
@@ -336,7 +355,9 @@ class LocalOnlyHotspotService : Service() {
         private const val PREFERENCES = "session_recovery"
         private const val KEY_UNCLEAN_EXIT = "unclean_exit"
         private const val KEY_PAC_ENABLED = "pac_enabled"
+        private const val KEY_PLAIN_HTTP_FORWARDING_ENABLED = "plain_http_forwarding_enabled"
         private const val PAC_ENABLED_BY_DEFAULT = true
+        private const val PLAIN_HTTP_FORWARDING_DISABLED_BY_DEFAULT = false
         private const val WAKE_LOCK_TAG = "net2share:sharing-session"
         private const val WAKE_LOCK_LEASE_MILLIS = 10 * 60 * 1000L
         private const val WAKE_LOCK_RENEW_MILLIS = 8 * 60 * 1000L

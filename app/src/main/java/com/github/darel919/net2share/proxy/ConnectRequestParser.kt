@@ -165,7 +165,7 @@ internal object ConnectRequestParser {
         }
     }
 
-    private fun parseBasicCredential(value: String): String? {
+    internal fun parseBasicCredential(value: String): String? {
         val separator = value.indexOf(' ')
         if (separator <= 0 || !value.substring(0, separator).equals("Basic", ignoreCase = true)) return null
         val decoded = runCatching { Base64.getDecoder().decode(value.substring(separator + 1).trim()) }.getOrNull()

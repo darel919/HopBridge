@@ -10,14 +10,14 @@ internal data class HotspotSettings(
     val customCredentialsRequested: Boolean
         get() = ssid.isNotEmpty() || passphrase.isNotEmpty()
 
-    override fun toString(): String = "HotspotSettings(ssid=$ssid, passphrase=<redacted>)"
+    override fun toString(): String = "HotspotSettings(<redacted>)"
 }
 
 internal data class HotspotCredentials(
     val ssid: String,
     val passphrase: String,
 ) {
-    override fun toString(): String = "HotspotCredentials(ssid=$ssid, passphrase=<redacted>)"
+    override fun toString(): String = "HotspotCredentials(<redacted>)"
 }
 
 internal sealed interface HotspotSettingsValidation {

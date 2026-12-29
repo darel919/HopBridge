@@ -45,6 +45,7 @@ internal class SharingRuntime(
     private var sourceMonitor: ExternalSourceMonitor? = null
     private var lastProxyPort: Int? = null
     private var pacEnabled = true
+    private var plainHttpForwardingEnabled = false
     private var verificationEndpoint: String? = null
     @Volatile private var lastExternalAddress: java.net.InetAddress? = null
     private var externalObservation: ExternalSourceObservation? = null
@@ -63,6 +64,7 @@ internal class SharingRuntime(
         byteLimit: Long?,
         verificationEndpoint: String?,
         pacEnabled: Boolean,
+        plainHttpForwardingEnabled: Boolean = false,
     ): Result<RuntimeReady> {
         this.sessionId = sessionId
         this.binding = binding
@@ -70,6 +72,7 @@ internal class SharingRuntime(
         sessionByteLimit = byteLimit
         this.verificationEndpoint = verificationEndpoint?.takeIf(String::isNotBlank)
         this.pacEnabled = pacEnabled
+        this.plainHttpForwardingEnabled = plainHttpForwardingEnabled
         bytesToInternetBeforePause = 0L
         bytesFromInternetBeforePause = 0L
         limitReachedBeforePause = false
@@ -85,6 +88,7 @@ internal class SharingRuntime(
         byteLimit: Long?,
         verificationEndpoint: String?,
         pacEnabled: Boolean,
+        plainHttpForwardingEnabled: Boolean = false,
     ): SetupServiceStatus {
         sourceMonitor?.close()
         sourceMonitor = null
@@ -98,6 +102,7 @@ internal class SharingRuntime(
         sessionByteLimit = byteLimit
         this.verificationEndpoint = verificationEndpoint?.takeIf(String::isNotBlank)
         this.pacEnabled = pacEnabled
+        this.plainHttpForwardingEnabled = plainHttpForwardingEnabled
         lastProxyPort = DEFAULT_PROXY_PORT
         bytesToInternetBeforePause = 0L
         bytesFromInternetBeforePause = 0L
@@ -144,6 +149,12 @@ internal class SharingRuntime(
         updateSetupSnapshot()
     }
 
+    fun setPlainHttpForwardingEnabled(enabled: Boolean) {
+        plainHttpForwardingEnabled = enabled
+        proxy?.setPlainHttpForwardingEnabled(enabled)
+        updateSetupSnapshot()
+    }
+
     fun setupStatus(): SetupServiceStatus {
         val input = setupInput() ?: return SetupServiceStatus(
             generation = sessionId,
@@ -156,6 +167,7 @@ internal class SharingRuntime(
             approvalState = proxy?.snapshot()?.access?.toSetupApprovalState() ?: SetupApprovalState.AwaitingRequest,
             unavailableReason = null,
             observations = SetupObservationSnapshot.empty(sessionId),
+            plainHttpForwardingEnabled = plainHttpForwardingEnabled,
         )
         return localSetupRuntime.update(input)
     }
@@ -230,6 +242,7 @@ internal class SharingRuntime(
             onEvent = { event -> callbackHandler.post { onEvent(callbackSessionId, event, eventMessage(event)) } },
             byteLimit = remaining,
             requireVerification = verificationEndpoint != null,
+            plainHttpForwardingEnabled = plainHttpForwardingEnabled,
         )
         val port = runCatching { nextProxy.start() }.getOrElse {
             nextProxy.close()
@@ -340,6 +353,7 @@ internal class SharingRuntime(
             proxyTrafficReady = metrics?.trafficEnabled == true,
             approvalState = metrics?.access?.toSetupApprovalState() ?: SetupApprovalState.AwaitingRequest,
             pacEnabled = pacEnabled,
+            plainHttpForwardingEnabled = plainHttpForwardingEnabled,
         )
     }
 

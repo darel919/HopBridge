@@ -50,6 +50,7 @@ internal class HttpConnectProxy(
     private val preferredPort: Int = DEFAULT_PROXY_PORT,
     private val byteLimit: Long? = null,
     private val requireVerification: Boolean = false,
+    plainHttpForwardingEnabled: Boolean = false,
 ) : AutoCloseable {
     private val access = PeerAccessController(sessionToken)
     private val closed = AtomicBoolean(false)
@@ -61,8 +62,11 @@ internal class HttpConnectProxy(
     private val remainingBytes = AtomicLong(byteLimit ?: Long.MAX_VALUE)
     private val byteLimitReached = AtomicBoolean(false)
     private val trafficEnabled = AtomicBoolean(!requireVerification)
+    private val plainHttpForwardingEnabled = AtomicBoolean(plainHttpForwardingEnabled)
     private val lastVerificationNanos = AtomicLong(if (requireVerification) System.nanoTime() else 0L)
     private val sockets = ConcurrentHashMap.newKeySet<Socket>()
+    private val activePlainHttpRelays = ConcurrentHashMap<ProxyFlow, ActiveHttpRelay>()
+    private val flowSchedulers = ProxyFlowSchedulers(MAX_STREAMS)
     private val handlerPool = ThreadPoolExecutor(
         4,
         4,
@@ -132,6 +136,13 @@ internal class HttpConnectProxy(
         trafficEnabled.set(enabled)
     }
 
+    fun setPlainHttpForwardingEnabled(enabled: Boolean) {
+        plainHttpForwardingEnabled.set(enabled)
+        if (!enabled) {
+            activePlainHttpRelays.forEach { (flow, relay) -> closePlainHttpRelay(flow, relay) }
+        }
+    }
+
     fun snapshot(): ProxySnapshot = ProxySnapshot(
         activeStreams = activeStreams.get(),
         bytesToInternet = bytesToInternet.get(),
@@ -166,6 +177,7 @@ internal class HttpConnectProxy(
         trafficStopped.set(true)
         trafficEnabled.set(false)
         runCatching { listener?.close() }
+        flowSchedulers.cancelAll()
         sockets.toList().forEach(::closeSocket)
     }
 
@@ -222,6 +234,8 @@ internal class HttpConnectProxy(
             onEvent = onEvent,
             isClosed = { closed.get() },
             isTrafficAllowed = ::isTrafficAllowed,
+            isPlainHttpForwardingEnabled = plainHttpForwardingEnabled::get,
+            flowSchedulers = flowSchedulers,
             dnsPool = dnsPool,
             relayPool = relayPool,
             registerSocket = ::registerSocket,
@@ -238,14 +252,40 @@ internal class HttpConnectProxy(
                 onEvent(ProxyEvent.TunnelStarted)
             },
             onTunnelComplete = { tunnelClient, upstream, peerAddress ->
-                sockets.remove(tunnelClient)
-                sockets.remove(upstream)
-                streamPermits.release()
-                activeStreams.decrementAndGet()
-                access.complete(peerAddress)
-                onEvent(ProxyEvent.AccessChanged)
+                completeRelay(tunnelClient, upstream, peerAddress, notifyAccessChange = true)
+            },
+            onHttpRequestStarted = ::startPlainHttpRelay,
+            onHttpRequestComplete = { flow, requestClient, upstream, peerAddress, notifyAccessChange ->
+                activePlainHttpRelays.remove(flow)
+                completeRelay(requestClient, upstream, peerAddress, notifyAccessChange)
             },
         ).handle()
+    }
+
+    private fun startPlainHttpRelay(flow: ProxyFlow, client: Socket, upstream: Socket): Boolean {
+        if (!plainHttpForwardingEnabled.get() || !isTrafficAllowed()) return false
+        val relay = ActiveHttpRelay(client, upstream)
+        activeStreams.incrementAndGet()
+        activePlainHttpRelays[flow] = relay
+        if (!plainHttpForwardingEnabled.get() || !isTrafficAllowed()) closePlainHttpRelay(flow, relay)
+        return true
+    }
+
+    private fun closePlainHttpRelay(flow: ProxyFlow, relay: ActiveHttpRelay) {
+        flowSchedulers.cancel(flow)
+        closeSocket(relay.client)
+        closeSocket(relay.upstream)
+    }
+
+    private fun completeRelay(client: Socket, upstream: Socket, peerAddress: InetAddress, notifyAccessChange: Boolean) {
+        access.complete(peerAddress)
+        sockets.remove(client)
+        sockets.remove(upstream)
+        closeSocket(client)
+        closeSocket(upstream)
+        streamPermits.release()
+        activeStreams.decrementAndGet()
+        if (notifyAccessChange) onEvent(ProxyEvent.AccessChanged)
     }
 
     private fun verifyBinding() {
@@ -320,6 +360,8 @@ internal class HttpConnectProxy(
             }
         }
     }
+
+    private data class ActiveHttpRelay(val client: Socket, val upstream: Socket)
 
     private fun closeSocket(socket: Socket?) {
         if (socket == null) return
