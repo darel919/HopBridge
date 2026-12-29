@@ -234,7 +234,7 @@ internal class RememberedHotspotCredentialsStore(context: Context) {
     private companion object {
         const val ANDROID_KEYSTORE = "AndroidKeyStore"
         const val CIPHER_TRANSFORMATION = "AES/GCM/NoPadding"
-        const val CREDENTIALS_AAD = "net2share.hotspot.credentials.v1"
+        val CREDENTIALS_AAD = "net2share.hotspot.credentials.v1".toByteArray(Charsets.UTF_8)
         const val FILE_NAME = "remembered_hotspot_credentials.bin"
         const val GCM_TAG_BITS = 128
         const val KEY_ALIAS = "net2share.hotspot.credentials.v1"
