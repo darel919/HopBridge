@@ -131,6 +131,8 @@ internal class WifiDirectGroupOwnerCleanup(
                     removeGroup(channel, reservation, identity, generation)
                 }
             }
+        } catch (failure: SecurityException) {
+            finishRemovalAttempt(reservation, generation)
         } catch (failure: RuntimeException) {
             finishRemovalAttempt(reservation, generation)
         }
