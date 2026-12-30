@@ -6,9 +6,11 @@ Before changing settings, record the current proxy choice and values. Keep the d
 
 ## Recommended setup with PAC
 
-Start with automatic proxy configuration on clients that support it. Copy the PAC URL from the local setup page and paste it into the client’s automatic proxy configuration or setup-script field. A PAC file chooses a proxy for a request; it does not include the proxy password and does not configure every application.
+Start with automatic proxy configuration on clients that support it. Copy the PAC URL from the local setup page and paste it into the client’s automatic proxy configuration or setup-script field. A PAC file chooses a proxy for a request; it does not include the proxy PIN and does not configure every application.
 
-For a missing or invalid credential, the proxy responds with HTTP 407 and `Proxy-Authenticate: Basic realm="net2share"`. When asked, use username `net2share` and the session password shown on the tablet. Some clients do not answer a Basic challenge while using PAC. If the PAC mode does not show an authentication prompt, try the client’s manual proxy mode. Manual mode still requires Basic challenge support. If the client cannot answer that challenge, it cannot use this proxy. PAC and challenge support have not been verified on the listed client families.
+For a missing or invalid credential, the proxy responds with HTTP 407 and `Proxy-Authenticate: Basic realm="net2share"`. Use username `net2share` and the eight-digit proxy PIN shown on the tablet. The Wi-Fi password only joins the guest network; it is a separate value. For a 503, check the tablet for an approval request or an unavailable connection. A 403 can mean another device has the approval slot or the destination is blocked. Five invalid attempts from one client within a minute trigger a 30-second retry delay and HTTP 429.
+
+PAC supplies the proxy address but does not contain the PIN. Some clients may not answer a Basic challenge while using PAC. If automatic mode keeps asking for credentials, try manual proxy mode with authentication enabled. Manual mode still requires Basic challenge support. iPhone Automatic authentication has not been verified; the manual path is the explicit recovery option.
 
 1. Join the SSID shown on the tablet. Stay connected if the client reports no internet. Wi-Fi Direct fallback appears as ordinary protected Wi-Fi; scan the Wi-Fi QR code. Guests do not need to install an app.
 2. Scan the setup QR or open the numeric local setup address shown on the tablet.
@@ -22,7 +24,7 @@ Manual mode is available when PAC is missing, blocked, ignored, or does not hand
 
 1. Choose Manual HTTP proxy in the client’s Wi-Fi, network, or system proxy settings.
 2. Enter the host and port shown on the tablet.
-3. When challenged, enter `net2share` and the session password shown on the tablet.
+3. Enable proxy authentication, then enter username `net2share` and the eight-digit proxy PIN shown on the tablet.
 4. Open a fresh HTTPS page and ask the tablet owner to approve the client if prompted.
 
 ## Platform notes
@@ -35,7 +37,7 @@ Open the Wi-Fi network details and look for Edit or Advanced → Proxy. Choose A
 
 ### iPhone and iPad
 
-Open Wi-Fi → the network’s information button → Configure Proxy → Automatic when available. If the device uses desktop browsing mode, verify that the local guide’s platform selection is correct.
+Open Wi-Fi → the network’s information button → Configure Proxy. Try Automatic with the PAC URL when usable. If it keeps asking for credentials, choose Manual, enter the proxy host and port, enable Authentication, and use username `net2share` with the tablet’s eight-digit proxy PIN. Do not use the Wi-Fi password in the proxy password field. If the tablet asks for approval, wait for the owner to approve the connection, then retry. iPhone Automatic authentication has not been verified.
 
 ### Windows
 

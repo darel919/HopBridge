@@ -82,8 +82,6 @@ internal object ConnectRequestParser {
         val authority = parseAuthority(requestLine[1])
             ?: return ConnectParseResult.Rejected(400, "invalid_authority")
         var credential: String? = null
-        var hasAuthorization = false
-        var hasContentLength = false
         val seenHeaders = HashSet<String>()
         for (line in lines.drop(1)) {
             if (line.isEmpty() || line.first().isWhitespace()) {
@@ -107,12 +105,9 @@ internal object ConnectRequestParser {
             }
             when (normalizedName) {
                 "proxy-authorization" -> {
-                    hasAuthorization = true
                     credential = parseBasicCredential(value)
-                        ?: return ConnectParseResult.Rejected(407, "proxy_auth_required")
                 }
                 "content-length" -> {
-                    hasContentLength = true
                     if (value != "0") return ConnectParseResult.Rejected(400, "request_body_not_allowed")
                 }
                 "transfer-encoding" -> {
@@ -120,7 +115,7 @@ internal object ConnectRequestParser {
                 }
             }
         }
-        return ConnectParseResult.Valid(ConnectRequest(authority.first, authority.second, if (hasAuthorization) credential else null))
+        return ConnectParseResult.Valid(ConnectRequest(authority.first, authority.second, credential))
     }
 
     private fun parseAuthority(value: String): Pair<String, Int>? {

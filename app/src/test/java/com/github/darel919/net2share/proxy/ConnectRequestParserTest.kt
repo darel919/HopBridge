@@ -27,6 +27,25 @@ class ConnectRequestParserTest {
     }
 
     @Test
+    fun preservesLeadingZeroesInBasicProxyPin() {
+        val credential = Base64.getEncoder().encodeToString("net2share:01234567".toByteArray())
+        val parsed = ConnectRequestParser.parse(
+            "CONNECT example.com:443 HTTP/1.1\r\nProxy-Authorization: Basic $credential\r\n\r\n",
+        ) as ConnectParseResult.Valid
+
+        assertEquals("01234567", parsed.request.credential)
+    }
+
+    @Test
+    fun leavesMalformedBasicCredentialsForTheAuthenticationChallenge() {
+        val parsed = ConnectRequestParser.parse(
+            "CONNECT example.com:443 HTTP/1.1\r\nProxy-Authorization: Basic not-base64\r\n\r\n",
+        ) as ConnectParseResult.Valid
+
+        assertNull(parsed.request.credential)
+    }
+
+    @Test
     fun rejectsUnsupportedMethodDuplicateHeadersAndAmbiguousAuthority() {
         val unsupported = ConnectRequestParser.parse("GET https://example.com/ HTTP/1.1\r\n\r\n") as ConnectParseResult.Rejected
         val duplicate = ConnectRequestParser.parse(

@@ -35,7 +35,7 @@ internal fun ApprovalPanel(approvalAgeMillis: Long?, onApprove: () -> Unit, onRe
             Text("Guest approval", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold)
             val ageSeconds = ((approvalAgeMillis ?: 0L) / 1_000L).coerceAtLeast(0L)
             Text(
-                "Request received ${ageSeconds}s ago. The guest supplied this session’s proxy password. No outbound connection opens until you allow it.",
+                "Request received ${ageSeconds}s ago. The guest authenticated with this session’s eight-digit proxy PIN. No outbound connection opens until you allow it.",
                 style = MaterialTheme.typography.bodyMedium,
             )
             BoxWithConstraints(Modifier.fillMaxWidth()) {
@@ -138,7 +138,7 @@ internal fun PausedPanel(snapshot: HotspotSnapshot.Paused) {
                 if (snapshot.limitReached) {
                     "The session data limit was reached. Stop this session, then start another to reset the limit."
                 } else {
-                    "Forwarding stays off until the upstream is validated. Resume checks it again and creates a fresh proxy password and guest approval."
+                    "Forwarding stays off until the upstream is validated. Resume checks it again and creates a fresh proxy PIN and guest approval."
                 },
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,

@@ -2,11 +2,16 @@ package com.github.darel919.net2share.proxy
 
 import java.net.InetAddress
 import java.security.MessageDigest
+import java.util.LinkedHashMap
+
+internal const val PROXY_AUTH_RETRY_AFTER_SECONDS = 30
 
 internal sealed interface PeerAccessDecision {
     data object Denied : PeerAccessDecision
     data object PendingApproval : PeerAccessDecision
     data object Approved : PeerAccessDecision
+    data object PeerNotAllowed : PeerAccessDecision
+    data object RateLimited : PeerAccessDecision
 }
 
 internal class PeerAccessController(
@@ -23,12 +28,19 @@ internal class PeerAccessController(
     private var approvedUntil = 0L
     private var activeApprovedConnections = 0
     private var approvedPeerConnected = false
+    private val failedCredentialAttempts = LinkedHashMap<List<Byte>, FailedCredentialAttempts>(16, 0.75f, true)
 
     @Synchronized
     fun authorize(peer: InetAddress, token: String?): PeerAccessDecision {
         expireIfNeeded()
-        if (!matchesToken(token)) return PeerAccessDecision.Denied
         val address = peer.address
+        val peerKey = address.toList()
+        val now = nowMillis()
+        if (isCredentialRateLimited(peerKey, now)) return PeerAccessDecision.RateLimited
+        if (!matchesToken(token)) {
+            return if (recordFailedCredential(peerKey, now)) PeerAccessDecision.RateLimited else PeerAccessDecision.Denied
+        }
+        failedCredentialAttempts.remove(peerKey)
         val approved = approvedPeer
         if (approved != null) {
             return if (approved.contentEquals(address)) {
@@ -37,7 +49,7 @@ internal class PeerAccessController(
                 approvedUntil = nowMillis() + approvalLeaseMillis
                 PeerAccessDecision.Approved
             } else {
-                PeerAccessDecision.Denied
+                PeerAccessDecision.PeerNotAllowed
             }
         }
         val pending = pendingPeer
@@ -49,7 +61,7 @@ internal class PeerAccessController(
         return if (pendingPeer?.contentEquals(address) == true) {
             PeerAccessDecision.PendingApproval
         } else {
-            PeerAccessDecision.Denied
+            PeerAccessDecision.PeerNotAllowed
         }
     }
 
@@ -99,6 +111,7 @@ internal class PeerAccessController(
         pendingUntil = 0
         pendingSince = 0
         approvedUntil = 0
+        failedCredentialAttempts.clear()
     }
 
     private fun matchesToken(token: String?): Boolean {
@@ -110,6 +123,30 @@ internal class PeerAccessController(
         val now = nowMillis()
         if (pendingPeer != null && now > pendingUntil) clearPending()
         if (approvedPeer != null && activeApprovedConnections == 0 && now > approvedUntil) clearApproved()
+    }
+
+    private fun isCredentialRateLimited(peer: List<Byte>, now: Long): Boolean {
+        val attempts = failedCredentialAttempts[peer] ?: return false
+        if (attempts.blockedUntil > now) return true
+        if (attempts.blockedUntil != 0L || now - attempts.windowStartedAt >= AUTH_FAILURE_WINDOW_MILLIS) {
+            failedCredentialAttempts.remove(peer)
+        }
+        return false
+    }
+
+    private fun recordFailedCredential(peer: List<Byte>, now: Long): Boolean {
+        val attempts = failedCredentialAttempts[peer]?.takeIf {
+            now - it.windowStartedAt < AUTH_FAILURE_WINDOW_MILLIS
+        } ?: FailedCredentialAttempts(now).also {
+            if (peer !in failedCredentialAttempts && failedCredentialAttempts.size >= MAX_TRACKED_FAILED_PEERS) {
+                failedCredentialAttempts.entries.iterator().apply { next(); remove() }
+            }
+            failedCredentialAttempts[peer] = it
+        }
+        attempts.failures += 1
+        if (attempts.failures < MAX_AUTH_FAILURES) return false
+        attempts.blockedUntil = now + PROXY_AUTH_RETRY_AFTER_SECONDS * 1_000L
+        return true
     }
 
     private fun clearPending() {
@@ -125,6 +162,18 @@ internal class PeerAccessController(
         approvedUntil = 0
         activeApprovedConnections = 0
         approvedPeerConnected = false
+    }
+
+    private data class FailedCredentialAttempts(
+        val windowStartedAt: Long,
+        var failures: Int = 0,
+        var blockedUntil: Long = 0L,
+    )
+
+    private companion object {
+        const val AUTH_FAILURE_WINDOW_MILLIS = 60_000L
+        const val MAX_AUTH_FAILURES = 5
+        const val MAX_TRACKED_FAILED_PEERS = 64
     }
 }
 

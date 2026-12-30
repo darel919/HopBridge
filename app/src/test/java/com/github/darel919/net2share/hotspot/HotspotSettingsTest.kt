@@ -41,7 +41,7 @@ class HotspotSettingsTest {
             customCredentialsConfirmed = true,
             proxyHost = "127.0.0.1",
             proxyPort = 8080,
-            proxyPassword = "proxy-password",
+            proxyPin = "01234567",
             helpUrl = "",
             byteLimit = null,
             proxyReady = false,

@@ -166,6 +166,20 @@ class LocalSetupServerTest {
     }
 
     @Test
+    fun guestInstructionsSeparateWifiPasswordFromProxyPinAndExplainApprovalStatus() {
+        val copy = GuestSetupCopy.forLanguage(GuestSetupLanguage.English)
+        val appleGuide = copy.guides.getValue(GuestPlatform.Apple).setup.joinToString(" ")
+
+        assertTrue(copy.manualText.contains("eight-digit proxy PIN"))
+        assertTrue(copy.manualText.contains("Wi-Fi password"))
+        assertTrue(copy.authenticationBody.contains("For a 503, check the tablet for an approval request"))
+        assertTrue(copy.authenticationBody.contains("A 403 can mean another device has the approval slot or the destination is blocked"))
+        assertTrue(copy.authenticationBody.contains("A 429 asks you to wait 30 seconds"))
+        assertTrue(appleGuide.contains("enable Authentication"))
+        assertTrue(appleGuide.contains("Automatic authentication is not verified"))
+    }
+
+    @Test
     fun reportsSuccessfulPageAndPacObservationsToTheHost() {
         val observedGenerations = mutableListOf<Long>()
         fixture(

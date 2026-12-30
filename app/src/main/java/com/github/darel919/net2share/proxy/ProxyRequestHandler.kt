@@ -148,13 +148,29 @@ internal class ProxyRequestHandler(
     private fun authorizePeer(credential: String?): Boolean = when (access.authorize(client.inetAddress, credential)) {
         PeerAccessDecision.Denied -> {
             diagnostics.record("peer_denied")
-            respond(client, 407, "Proxy Authentication Required", "Enter this session's proxy password.", true)
+            respond(client, 407, "Proxy Authentication Required", "Enter this session's eight-digit proxy PIN.", true)
             false
         }
         PeerAccessDecision.PendingApproval -> {
             diagnostics.record("approval_required")
             onEvent(ProxyEvent.AccessChanged)
             respond(client, 503, "Service Unavailable", "Approve this device in net2share, then retry.")
+            false
+        }
+        PeerAccessDecision.RateLimited -> {
+            diagnostics.record("proxy_auth_rate_limited")
+            respond(
+                client,
+                429,
+                "Too Many Requests",
+                "Too many invalid proxy credentials. Wait before trying again.",
+                retryAfterSeconds = PROXY_AUTH_RETRY_AFTER_SECONDS,
+            )
+            false
+        }
+        PeerAccessDecision.PeerNotAllowed -> {
+            diagnostics.record("peer_not_allowed")
+            respond(client, 403, "Forbidden", "This session is waiting for or serving another local device.")
             false
         }
         PeerAccessDecision.Approved -> true
@@ -325,6 +341,7 @@ internal class ProxyRequestHandler(
         phrase: String,
         message: String,
         authenticate: Boolean = false,
+        retryAfterSeconds: Int? = null,
     ) {
         runCatching {
             val body = message.toByteArray(Charsets.UTF_8)
@@ -334,6 +351,7 @@ internal class ProxyRequestHandler(
                 append("Content-Type: text/plain; charset=utf-8\r\n")
                 append("Content-Length: ").append(body.size).append("\r\n")
                 if (authenticate) append("Proxy-Authenticate: Basic realm=\"net2share\"\r\n")
+                retryAfterSeconds?.let { append("Retry-After: ").append(it).append("\r\n") }
                 append("\r\n")
             }.toByteArray(Charsets.US_ASCII)
             socket.getOutputStream().apply {
@@ -353,7 +371,7 @@ internal class ProxyRequestHandler(
 
     private fun reasonBody(status: Int): String = when (status) {
         405 -> "Only HTTP CONNECT is supported."
-        407 -> "Enter this session's proxy password."
+        407 -> "Enter this session's eight-digit proxy PIN."
         else -> "The CONNECT request is invalid."
     }
 

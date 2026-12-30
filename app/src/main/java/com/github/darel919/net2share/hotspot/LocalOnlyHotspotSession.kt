@@ -586,7 +586,7 @@ internal class LocalOnlyHotspotSession(
                 customCredentialsConfirmed = sessionCustomCredentialsConfirmed,
                 proxyHost = ready.proxyHost,
                 proxyPort = ready.proxyPort,
-                proxyPassword = ready.proxyPassword,
+                proxyPin = ready.proxyPin,
                 helpUrl = setup.setupUrl.orEmpty(),
                 byteLimit = sessionByteLimit,
                 proxyReady = metrics.trafficEnabled,

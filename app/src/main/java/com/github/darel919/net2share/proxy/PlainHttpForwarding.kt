@@ -87,7 +87,6 @@ internal object PlainHttpRequestParser {
                 }
                 "proxy-authorization" -> {
                     credential = ConnectRequestParser.parseBasicCredential(value)
-                        ?: return PlainHttpParseResult.Rejected(407, "proxy_auth_required")
                 }
                 "content-length" -> if (value != "0") {
                     return PlainHttpParseResult.Rejected(400, "request_body_not_allowed")

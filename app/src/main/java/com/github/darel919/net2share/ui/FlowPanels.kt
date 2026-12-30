@@ -330,9 +330,9 @@ internal fun HotspotReservationCard(
             }
             Text(
                 if (accessMode == HotspotAccessMode.WifiDirectGroupOwner) {
-                    "Wi-Fi Direct is carrying this guest network. Scan the Wi-Fi QR code to join as an ordinary Wi-Fi device; no app is required. The proxy password is separate."
+                    "Wi-Fi Direct is carrying this guest network. Scan the Wi-Fi QR code to join as an ordinary Wi-Fi device; no app is required. The eight-digit proxy PIN is separate."
                 } else {
-                    "These are the credentials Android reserved for this session. The proxy password is separate."
+                    "These are the credentials Android reserved for this session. The eight-digit proxy PIN is separate."
                 },
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,

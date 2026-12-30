@@ -38,15 +38,49 @@ class ProxyCancellationTest {
             assertTrue(unavailable.startsWith("HTTP/1.1 503"))
 
             proxy.setTrafficEnabled(true)
+            val missingCredential = Socket("127.0.0.1", port).use { client ->
+                client.soTimeout = 1_000
+                client.getOutputStream().write("CONNECT example.com:443 HTTP/1.1\r\n\r\n".toByteArray())
+                client.getInputStream().readBytes().toString(Charsets.US_ASCII)
+            }
             val approvalRequired = Socket("127.0.0.1", port).use { client ->
                 client.soTimeout = 1_000
                 client.getOutputStream().write(connectRequest(credential))
                 client.getOutputStream().flush()
-                client.getInputStream().bufferedReader().readLine()
+                client.getInputStream().readBytes().toString(Charsets.US_ASCII)
             }
 
+            assertTrue(missingCredential.startsWith("HTTP/1.1 407"))
+            assertTrue(missingCredential.contains("Proxy-Authenticate: Basic realm=\"net2share\""))
             assertTrue(approvalRequired.startsWith("HTTP/1.1 503"))
+            assertFalse(approvalRequired.contains("Proxy-Authenticate:"))
             assertTrue(proxy.snapshot().access.approvalPending)
+        } finally {
+            proxy.close()
+        }
+    }
+
+    @Test
+    fun repeatedInvalidCredentialsReturnRetryAfterWithoutCreatingApproval() {
+        val binding = HotspotInterfaceBinding(InetAddress.getByName("127.0.0.1") as Inet4Address, 8, 1)
+        val proxy = proxy(binding, UnusedOutboundNetwork)
+        val port = proxy.start()
+        val invalidCredential = java.util.Base64.getEncoder().encodeToString("net2share:wrong".toByteArray())
+        try {
+            val responses = (1..5).map {
+                Socket("127.0.0.1", port).use { client ->
+                    client.soTimeout = 1_000
+                    client.getOutputStream().write(connectRequest(invalidCredential))
+                    client.getOutputStream().flush()
+                    client.getInputStream().readBytes().toString(Charsets.US_ASCII)
+                }
+            }
+
+            assertTrue(responses.take(4).all { it.startsWith("HTTP/1.1 407") })
+            assertTrue(responses.last().startsWith("HTTP/1.1 429"))
+            assertTrue(responses.last().contains("Retry-After: 30"))
+            assertFalse(proxy.snapshot().access.approvalPending)
+            assertFalse(proxy.snapshot().access.peerApproved)
         } finally {
             proxy.close()
         }

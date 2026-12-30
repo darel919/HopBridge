@@ -16,13 +16,13 @@ class PeerAccessControllerTest {
 
         assertEquals(PeerAccessDecision.Denied, access.authorize(first, "wrong-token"))
         assertEquals(PeerAccessDecision.PendingApproval, access.authorize(first, "session-token"))
-        assertEquals(PeerAccessDecision.Denied, access.authorize(second, "session-token"))
+        assertEquals(PeerAccessDecision.PeerNotAllowed, access.authorize(second, "session-token"))
         assertEquals(0L, access.state().pendingAgeMillis)
         now += 75L
         assertEquals(75L, access.state().pendingAgeMillis)
         assertTrue(access.approvePending())
         assertEquals(PeerAccessDecision.Approved, access.authorize(first, "session-token"))
-        assertEquals(PeerAccessDecision.Denied, access.authorize(second, "session-token"))
+        assertEquals(PeerAccessDecision.PeerNotAllowed, access.authorize(second, "session-token"))
 
         access.complete(first)
 
@@ -41,5 +41,21 @@ class PeerAccessControllerTest {
 
         assertFalse(access.state().approvalPending)
         assertEquals(PeerAccessDecision.PendingApproval, access.authorize(peer, "token"))
+    }
+
+    @Test
+    fun rateLimitsRepeatedInvalidCredentialsWithoutDelayingRequests() {
+        var now = 10L
+        val access = PeerAccessController("12345678", { now })
+        val peer = InetAddress.getByName("192.168.44.9")
+
+        repeat(4) {
+            assertEquals(PeerAccessDecision.Denied, access.authorize(peer, "wrong"))
+        }
+        assertEquals(PeerAccessDecision.RateLimited, access.authorize(peer, "wrong"))
+        assertEquals(PeerAccessDecision.RateLimited, access.authorize(peer, "12345678"))
+
+        now += PROXY_AUTH_RETRY_AFTER_SECONDS * 1_000L
+        assertEquals(PeerAccessDecision.PendingApproval, access.authorize(peer, "12345678"))
     }
 }

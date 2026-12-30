@@ -65,12 +65,12 @@ private data class ClientGuide(
     companion object {
         val Android = ClientGuide(
             "Android",
-            "Join the Wi-Fi network. Open that network’s details, choose Edit, set Proxy to Manual, and enter the host and port. Enter username net2share and the session proxy password if requested.",
+            "Join the Wi-Fi network. Open that network’s details, choose Edit, set Proxy to Manual, and enter the host and port. Enter username net2share and the eight-digit proxy PIN if requested.",
             "Open the same network details and set Proxy to None. Check any browser-specific proxy setting too.",
         )
         val Apple = ClientGuide(
             "iPhone and iPad",
-            "Join the network. Open its ⓘ details, choose Configure Proxy, select Manual, then enter the host, port and authentication values.",
+            "Join the network. Open its ⓘ details, choose Configure Proxy, then Manual. Enter the proxy host and port, enable Authentication, and use username net2share with the eight-digit proxy PIN shown on the tablet. The Wi-Fi password is only for joining the network. If Automatic keeps asking for credentials, use this Manual setup.",
             "Open the network’s Configure Proxy setting and select Off.",
         )
         val Windows = ClientGuide(

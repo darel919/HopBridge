@@ -18,14 +18,14 @@ import com.github.darel919.net2share.setup.SetupApprovalState
 import com.github.darel919.net2share.setup.SetupObservationSnapshot
 import com.github.darel919.net2share.setup.SetupRuntimeInput
 import com.github.darel919.net2share.setup.SetupServiceStatus
-import java.security.SecureRandom
-import java.util.Base64
 
 internal data class RuntimeReady(
     val proxyHost: String,
     val proxyPort: Int,
-    val proxyPassword: String,
-)
+    val proxyPin: String,
+) {
+    override fun toString(): String = "RuntimeReady(<redacted>)"
+}
 
 internal class SharingRuntime(
     private val connectivityManager: ConnectivityManager,
@@ -53,6 +53,7 @@ internal class SharingRuntime(
     private var bytesToInternetBeforePause = 0L
     private var bytesFromInternetBeforePause = 0L
     private var limitReachedBeforePause = false
+    private val proxyPinGenerator = ProxyPinGenerator()
 
     fun start(
         sessionId: Long,
@@ -232,12 +233,12 @@ internal class SharingRuntime(
             return Result.failure(IllegalStateException("Session data limit reached. Stop and start a new session to reset it."))
         }
         val callbackSessionId = sessionId
-        val token = newSessionToken()
+        val pin = proxyPinGenerator.nextPin()
         val nextProxy = HttpConnectProxy(
             binding = currentBinding,
             localAddresses = localAddresses,
             outboundNetwork = AndroidOutboundNetwork(uplink.network),
-            sessionToken = token,
+            sessionToken = pin,
             diagnostics = diagnostics,
             onEvent = { event -> callbackHandler.post { onEvent(callbackSessionId, event, eventMessage(event)) } },
             byteLimit = remaining,
@@ -298,7 +299,7 @@ internal class SharingRuntime(
             }
         }
         updateSetupSnapshot()
-        return Result.success(RuntimeReady(currentBinding.hostAddress, port, token))
+        return Result.success(RuntimeReady(currentBinding.hostAddress, port, pin))
     }
 
     private fun onSourceProbeResult(sessionId: Long, result: Result<ExternalProbeResult>) {
@@ -355,12 +356,6 @@ internal class SharingRuntime(
             pacEnabled = pacEnabled,
             plainHttpForwardingEnabled = plainHttpForwardingEnabled,
         )
-    }
-
-    private fun newSessionToken(): String {
-        val bytes = ByteArray(24)
-        SecureRandom().nextBytes(bytes)
-        return Base64.getUrlEncoder().withoutPadding().encodeToString(bytes)
     }
 
     private fun eventMessage(event: ProxyEvent): String? = when (event) {

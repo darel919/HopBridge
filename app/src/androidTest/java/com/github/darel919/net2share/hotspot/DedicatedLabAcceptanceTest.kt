@@ -171,7 +171,7 @@ class DedicatedLabAcceptanceTest {
             .put("proxyHost", active.proxyHost)
             .put("proxyPort", active.proxyPort)
             .put("proxyUsername", PROXY_USERNAME)
-            .put("proxyPassword", active.proxyPassword)
+            .put("proxyPassword", active.proxyPin)
             .put("probeAddressFamily", active.externalObservation?.addressFamily)
         fixtureFile().writeText(payload.toString(), Charsets.UTF_8)
     }

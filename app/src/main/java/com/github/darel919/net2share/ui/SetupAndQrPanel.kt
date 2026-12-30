@@ -136,21 +136,24 @@ private fun ManualProxySettings(
     setupUrl: String?,
     copyText: (String, String) -> Unit,
 ) {
-    var revealPassword by remember(snapshot.sessionId) { mutableStateOf(false) }
+    var revealPin by remember(snapshot.sessionId) { mutableStateOf(false) }
     Text("Manual proxy settings", style = MaterialTheme.typography.titleMedium)
     DetailLine("Proxy host", snapshot.proxyHost)
     DetailLine("Port", snapshot.proxyPort.toString())
     Text("Proxy username: net2share", style = MaterialTheme.typography.bodyMedium)
-    DetailLine("Session proxy password", if (revealPassword) snapshot.proxyPassword else "••••••••••••••••")
+    DetailLine("Proxy PIN (8 digits)", if (revealPin) snapshot.proxyPin else "••••••••")
     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         CopyButton("Copy host", "Proxy host", snapshot.proxyHost, copyText)
         CopyButton("Copy port", "Proxy port", snapshot.proxyPort.toString(), copyText)
     }
-    TextButton(onClick = { revealPassword = !revealPassword }) {
-        Text(if (revealPassword) "Hide proxy password" else "Show proxy password")
+    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        TextButton(onClick = { revealPin = !revealPin }) {
+            Text(if (revealPin) "Hide proxy PIN" else "Show proxy PIN")
+        }
+        if (revealPin) CopyButton("Copy proxy PIN", "Proxy PIN", snapshot.proxyPin, copyText)
     }
     Text(
-        "The proxy requires an HTTP Basic authentication challenge and owner approval. A PAC or manual setting does not carry the password. Client support for that challenge is unverified.",
+        "The Wi-Fi password only joins this network. The separate eight-digit proxy PIN answers the HTTP Basic challenge. A 407 means the proxy credentials are missing or incorrect. For a 503, check the tablet for an approval request or an unavailable connection. A 403 can mean another device has the approval slot or the destination is blocked. Five invalid PIN attempts trigger a 30-second 429 retry delay. PAC cannot contain the PIN. iPhone Automatic authentication is unverified; use Manual with Authentication enabled if it keeps asking.",
         style = MaterialTheme.typography.bodySmall,
         color = MaterialTheme.colorScheme.onSurfaceVariant,
     )
