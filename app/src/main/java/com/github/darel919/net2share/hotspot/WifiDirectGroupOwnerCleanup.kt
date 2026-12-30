@@ -1,5 +1,6 @@
 package com.github.darel919.net2share.hotspot
 
+import android.net.wifi.p2p.WifiP2pGroup
 import android.net.wifi.p2p.WifiP2pManager
 import android.os.Handler
 
