@@ -37,7 +37,7 @@ internal class WifiDirectGroupOwnerCleanup(
     }
 
     fun creationFailed(reservation: WifiDirectGroupReservation) {
-        if (ownedReservation != reservation && pendingReservation == reservation) {
+        if (ownedReservation !== reservation && pendingReservation === reservation) {
             creationCallbackPending = null
             creationAcceptedPending = null
             clearOwnership()
@@ -45,7 +45,7 @@ internal class WifiDirectGroupOwnerCleanup(
     }
 
     fun creationCompleted(reservation: WifiDirectGroupReservation) {
-        if (creationCallbackPending == reservation) {
+        if (creationCallbackPending === reservation) {
             creationCallbackPending = null
             creationAcceptedPending = reservation
         }
@@ -54,9 +54,9 @@ internal class WifiDirectGroupOwnerCleanup(
     fun confirmOwnership(reservation: WifiDirectGroupReservation, identity: WifiDirectGroupIdentity): Boolean {
         val proof = WifiDirectGroupOwnershipProof.from(reservation) ?: return false
         if (ownedProof?.hasSameCredentials(proof) != true ||
-            (ownedReservation != reservation && pendingReservation != reservation)
+            (ownedReservation !== reservation && pendingReservation !== reservation)
         ) return false
-        if (ownedReservation == reservation && ownedIdentity != null && ownedIdentity != identity) return false
+        if (ownedReservation === reservation && ownedIdentity != null && ownedIdentity != identity) return false
         val verifiedProof = proof.copy(verified = true)
         if (ownedProof?.verified != true) {
             proofStore.write(verifiedProof)
@@ -72,7 +72,7 @@ internal class WifiDirectGroupOwnerCleanup(
     }
 
     fun forget(reservation: WifiDirectGroupReservation) {
-        if (ownedReservation == reservation || pendingReservation == reservation) clearOwnership()
+        if (ownedReservation === reservation || pendingReservation === reservation) clearOwnership()
     }
 
     fun stop(channel: WifiP2pManager.Channel): String? {
@@ -98,8 +98,8 @@ internal class WifiDirectGroupOwnerCleanup(
         identity: WifiDirectGroupIdentity?,
     ) {
         if (ownedProof?.hasSameCredentials(proof) != true) return
-        if (ownedReservation != null && ownedReservation != reservation) return
-        if (pendingReservation != null && pendingReservation != reservation) return
+        if (ownedReservation != null && ownedReservation !== reservation) return
+        if (pendingReservation != null && pendingReservation !== reservation) return
         cleanupGeneration += 1
         cleanupPollTask?.let(callbackHandler::removeCallbacks)
         cleanupPollTask = null
@@ -200,13 +200,13 @@ internal class WifiDirectGroupOwnerCleanup(
         generation: Long,
         groupWasAbsent: Boolean,
     ) {
-        if (reservation != null && creationCallbackPending == reservation) {
+        if (reservation != null && creationCallbackPending === reservation) {
             absenceRecheckPending = false
             if (groupWasAbsent) schedulePoll(channel, reservation, proof, generation)
             else finishRemovalAttempt(reservation, proof, generation)
             return
         }
-        val creationMayStillForm = reservation != null && creationAcceptedPending == reservation
+        val creationMayStillForm = reservation != null && creationAcceptedPending === reservation
         val restoredReservationMayStillForm = reservation == null && !proof.verified
         if (groupWasAbsent && (creationMayStillForm || restoredReservationMayStillForm)) {
             absenceRecheckPending = true
@@ -366,7 +366,7 @@ internal class WifiDirectGroupOwnerCleanup(
         generation: Long,
     ): Boolean = removalPending && cleanupGeneration == generation &&
         ownedProof?.hasSameCredentials(proof) == true &&
-        (reservation == null || ownedReservation == reservation || pendingReservation == reservation)
+        (reservation == null || ownedReservation === reservation || pendingReservation === reservation)
 
     private fun clearOwnership(): Boolean {
         if (!proofStore.clear()) return false

@@ -4,13 +4,13 @@ import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-class HotspotCredentialRecordCodecTest {
+class EncryptedCredentialRecordCodecTest {
     @Test
     fun encryptedRecordRoundTripsNonceAndCiphertext() {
         val nonce = ByteArray(12) { it.toByte() }
         val ciphertext = ByteArray(32) { (it + 12).toByte() }
 
-        val decoded = HotspotCredentialRecordCodec.decode(HotspotCredentialRecordCodec.encode(nonce, ciphertext))
+        val decoded = EncryptedCredentialRecordCodec.decode(EncryptedCredentialRecordCodec.encode(nonce, ciphertext))
 
         assertArrayEquals(nonce, decoded.nonce)
         assertArrayEquals(ciphertext, decoded.ciphertext)
@@ -18,8 +18,8 @@ class HotspotCredentialRecordCodecTest {
 
     @Test
     fun malformedEncryptedRecordIsRejected() {
-        val failure = runCatching { HotspotCredentialRecordCodec.decode(byteArrayOf(1, 2, 3)) }.exceptionOrNull()
+        val failure = runCatching { EncryptedCredentialRecordCodec.decode(byteArrayOf(1, 2, 3)) }.exceptionOrNull()
 
-        assertTrue(failure is InvalidHotspotCredentialRecordException)
+        assertTrue(failure is InvalidEncryptedCredentialRecordException)
     }
 }

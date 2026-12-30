@@ -1,20 +1,37 @@
 package com.github.darel919.net2share.hotspot
 
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class WifiDirectGroupReservationTest {
     @Test
-    fun reservationsUseDistinctValidDirectNamesAndWpaPassphrases() {
-        val first = WifiDirectGroupReservation.create()
-        val second = WifiDirectGroupReservation.create()
+    fun installedCredentialsAreSmallValidAndUnique() {
+        val first = WifiDirectGroupCredentials.create()
+        val second = WifiDirectGroupCredentials.create()
 
-        assertTrue(Regex("DIRECT-[A-Za-z0-9]{2}-net2share-[A-Za-z0-9]{8}").matches(first.networkName))
-        assertTrue(Regex("DIRECT-[A-Za-z0-9]{2}-net2share-[A-Za-z0-9]{8}").matches(second.networkName))
-        assertTrue(Regex("[A-Za-z0-9]{24}").matches(first.passphrase))
-        assertTrue(Regex("[A-Za-z0-9]{24}").matches(second.passphrase))
+        assertTrue(first.isValid())
+        assertTrue(second.isValid())
+        assertTrue(first.networkName.toByteArray(Charsets.UTF_8).size <= 32)
         assertNotEquals(first.networkName, second.networkName)
         assertNotEquals(first.passphrase, second.passphrase)
+    }
+
+    @Test
+    fun storedCredentialsCanBeReusedWithoutReusingReservationIdentity() {
+        val installedCredentials = WifiDirectGroupCredentials.create()
+        val restoredCredentials = WifiDirectGroupCredentialsCodec.decode(
+            WifiDirectGroupCredentialsCodec.encode(installedCredentials),
+        )
+        val firstReservation = WifiDirectGroupReservation.from(restoredCredentials)
+        val nextReservation = WifiDirectGroupReservation.from(restoredCredentials)
+        val firstProof = checkNotNull(WifiDirectGroupOwnershipProof.from(firstReservation))
+        val nextProof = checkNotNull(WifiDirectGroupOwnershipProof.from(nextReservation))
+
+        assertEquals(firstReservation.networkName, nextReservation.networkName)
+        assertEquals(firstReservation.passphrase, nextReservation.passphrase)
+        assertNotEquals(firstReservation, nextReservation)
+        assertTrue(firstProof.hasSameCredentials(nextProof))
     }
 }

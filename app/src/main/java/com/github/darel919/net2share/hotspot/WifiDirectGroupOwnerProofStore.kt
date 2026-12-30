@@ -27,7 +27,7 @@ internal data class WifiDirectGroupOwnershipProof(
         )
     }
 
-    fun isValid(): Boolean = NETWORK_NAME.matches(networkName) && DIGEST.matches(passphraseDigest)
+    fun isValid(): Boolean = WifiDirectGroupCredentials.isValidNetworkName(networkName) && DIGEST.matches(passphraseDigest)
 
     fun hasSameCredentials(other: WifiDirectGroupOwnershipProof): Boolean =
         networkName == other.networkName && passphraseDigest == other.passphraseDigest
@@ -56,7 +56,6 @@ internal data class WifiDirectGroupOwnershipProof(
             }
         }
 
-        private val NETWORK_NAME = Regex("DIRECT-[A-Za-z0-9]{2}-net2share-[A-Za-z0-9]{8}")
         private val DIGEST = Regex("[a-f0-9]{64}")
         private const val HEX = "0123456789abcdef"
         private const val SHA_256 = "SHA-256"

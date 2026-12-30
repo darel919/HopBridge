@@ -9,7 +9,7 @@ import org.junit.Test
 class WifiDirectGroupOwnerCleanupTest {
     @Test
     fun verifierDistinguishesOwnedGroupFromObservedAbsence() {
-        val reservation = WifiDirectGroupReservation.create()
+        val reservation = WifiDirectGroupReservation.from(WifiDirectGroupCredentials.create())
         val proof = checkNotNull(WifiDirectGroupOwnershipProof.from(reservation))
         val identity = WifiDirectGroupIdentity(3, "p2p-wlan0-0", reservation.networkName, reservation.passphrase)
         val stillPresent = WifiDirectGroupOwnerObservation(
@@ -30,8 +30,34 @@ class WifiDirectGroupOwnerCleanupTest {
     }
 
     @Test
+    fun persistedProofRecognizesSameIdentityAfterReservationRecreation() {
+        val credentials = WifiDirectGroupCredentials.create()
+        val originalReservation = WifiDirectGroupReservation.from(credentials)
+        val restoredReservation = WifiDirectGroupReservation.from(credentials)
+        val proof = checkNotNull(WifiDirectGroupOwnershipProof.from(originalReservation))
+        val sameIdentity = WifiDirectGroupIdentity(
+            3,
+            "p2p-wlan0-0",
+            restoredReservation.networkName,
+            restoredReservation.passphrase,
+        )
+        val observation = WifiDirectGroupOwnerObservation(
+            isGroupOwner = true,
+            networkName = restoredReservation.networkName,
+            passphrase = restoredReservation.passphrase,
+            identity = sameIdentity,
+        )
+
+        assertNotEquals(originalReservation, restoredReservation)
+        assertEquals(
+            WifiDirectGroupOwnerVerification.Owned(sameIdentity),
+            WifiDirectGroupOwnerVerifier.verify(proof, null, observation),
+        )
+    }
+
+    @Test
     fun ownershipProofMatchesExactCredentialsAndRoundTripsWithoutPassphrase() {
-        val reservation = WifiDirectGroupReservation.create()
+        val reservation = WifiDirectGroupReservation.from(WifiDirectGroupCredentials.create())
         val proof = checkNotNull(WifiDirectGroupOwnershipProof.from(reservation))
         val encoded = WifiDirectGroupOwnershipProofCodec.encode(proof)
 
@@ -49,7 +75,7 @@ class WifiDirectGroupOwnerCleanupTest {
 
     @Test
     fun changedGroupIsLeftUnownedEvenWhenItsSsidUsesTheAppPrefix() {
-        val reservation = WifiDirectGroupReservation.create()
+        val reservation = WifiDirectGroupReservation.from(WifiDirectGroupCredentials.create())
         val proof = checkNotNull(WifiDirectGroupOwnershipProof.from(reservation))
         val replacement = if (reservation.networkName.endsWith("A")) "B" else "A"
         val changedName = reservation.networkName.dropLast(1) + replacement

@@ -18,6 +18,7 @@ internal class WifiDirectGroupOwnerAdapter(
     private val connectivityManager: ConnectivityManager,
     private val callbackHandler: Handler,
 ) {
+    private val credentialsStore = WifiDirectGroupCredentialsStore(context)
     private val cleanup = WifiDirectGroupOwnerCleanup(
         manager,
         callbackHandler,
@@ -56,33 +57,48 @@ internal class WifiDirectGroupOwnerAdapter(
         val nextOperation = StartOperation(
             generation = requestId,
             requiredWifiNetworks = requiredWifiNetworks,
-            reservation = WifiDirectGroupReservation.create(),
             onEvent = onEvent,
         )
         operation = nextOperation
         registerWifiMonitor(nextOperation)
         if (!isCurrent(nextOperation)) return true
         scheduleTimeout(nextOperation)
+        credentialsStore.getOrCreateAsync { result ->
+            if (!isCurrent(nextOperation)) return@getOrCreateAsync
+            when (result) {
+                is WifiDirectGroupCredentialsResult.Ready -> {
+                    nextOperation.reservation = WifiDirectGroupReservation.from(result.credentials)
+                    checkNoExistingGroup(nextOperation, currentChannel)
+                }
+                WifiDirectGroupCredentialsResult.Unavailable -> fail(
+                    nextOperation,
+                    "Android could not securely read or save the stable Wi-Fi Direct credentials. No guest group was created. Check device storage and Android Keystore, then retry.",
+                )
+            }
+        }
+        return true
+    }
+
+    private fun checkNoExistingGroup(current: StartOperation, currentChannel: WifiP2pManager.Channel) {
         try {
             manager?.requestGroupInfo(currentChannel) { group ->
                 callbackHandler.post {
-                    if (!isCurrent(nextOperation)) return@post
+                    if (!isCurrent(current)) return@post
                     if (group != null) {
                         fail(
-                            nextOperation,
+                            current,
                             "A Wi-Fi Direct group is already active. Disconnect it in Android's Wi-Fi Direct settings, or stop it in the app that started it, then retry. net2share left it unchanged.",
                         )
                     } else {
-                        createGroup(nextOperation, currentChannel)
+                        createGroup(current, currentChannel)
                     }
                 }
             }
         } catch (failure: SecurityException) {
-            fail(nextOperation, "Android denied Wi-Fi Direct access. Check precise location permission and Location Services.")
+            fail(current, "Android denied Wi-Fi Direct access. Check precise location permission and Location Services.")
         } catch (failure: RuntimeException) {
-            fail(nextOperation, "Android could not check for an existing Wi-Fi Direct group. Stop any active group and retry.")
+            fail(current, "Android could not check for an existing Wi-Fi Direct group. Stop any active group and retry.")
         }
-        return true
     }
 
     fun stop(): String? {
@@ -101,20 +117,21 @@ internal class WifiDirectGroupOwnerAdapter(
         operation != null || cleanup.hasResources()
 
     private fun createGroup(current: StartOperation, currentChannel: WifiP2pManager.Channel) {
+        val reservation = current.reservation ?: return
         val p2pManager = manager ?: run {
             fail(current, "Wi-Fi Direct became unavailable before group creation.")
             return
         }
-        if (!cleanup.trackReservation(current.reservation)) {
+        if (!cleanup.trackReservation(reservation)) {
             fail(current, "Android could not safely record ownership of the reserved Wi-Fi Direct group. Startup was canceled.")
             return
         }
         try {
-            p2pManager.createGroup(currentChannel, current.reservation.toConfig(), object : WifiP2pManager.ActionListener {
+            p2pManager.createGroup(currentChannel, reservation.toConfig(), object : WifiP2pManager.ActionListener {
                 override fun onSuccess() {
                     callbackHandler.post {
                         val canceled = !isCurrent(current)
-                        cleanup.creationCompleted(current.reservation)
+                        cleanup.creationCompleted(reservation)
                         if (canceled) {
                             cleanup.stop(currentChannel)
                             return@post
@@ -125,22 +142,23 @@ internal class WifiDirectGroupOwnerAdapter(
 
                 override fun onFailure(reason: Int) {
                     callbackHandler.post {
-                        cleanup.creationFailed(current.reservation)
+                        cleanup.creationFailed(reservation)
                         if (isCurrent(current)) fail(current, createFailure(reason))
                     }
                 }
             })
         } catch (failure: SecurityException) {
-            cleanup.creationFailed(current.reservation)
+            cleanup.creationFailed(reservation)
             fail(current, "Android denied Wi-Fi Direct access. Check precise location permission and Location Services.")
         } catch (failure: RuntimeException) {
-            cleanup.creationFailed(current.reservation)
+            cleanup.creationFailed(reservation)
             fail(current, "Android could not create a Wi-Fi Direct guest group. Keep Wi-Fi connected and check whether another group is active.")
         }
     }
 
     private fun inspectGroup(current: StartOperation, currentChannel: WifiP2pManager.Channel) {
         if (!isCurrent(current)) return
+        val reservation = current.reservation ?: return
         val p2pManager = manager ?: run {
             fail(current, "Wi-Fi Direct became unavailable while the guest group was starting.")
             return
@@ -151,9 +169,9 @@ internal class WifiDirectGroupOwnerAdapter(
                     if (!isCurrent(current)) return@post
                     if (group == null) {
                         scheduleGroupPoll(current, currentChannel)
-                    } else if (group.isGroupOwner && !current.reservation.credentialsAreReadable(group)) {
+                    } else if (group.isGroupOwner && !reservation.credentialsAreReadable(group)) {
                         scheduleGroupPoll(current, currentChannel)
-                    } else if (!current.reservation.matches(group)) {
+                    } else if (!reservation.matches(group)) {
                         failWithoutRemoving(current, "The Wi-Fi Direct group changed during startup. net2share left it unchanged.")
                     } else {
                         val identity = WifiDirectGroupIdentity.from(group)
@@ -167,7 +185,7 @@ internal class WifiDirectGroupOwnerAdapter(
                             return@post
                         }
                         current.identity = identity
-                        if (!cleanup.confirmOwnership(current.reservation, identity)) {
+                        if (!cleanup.confirmOwnership(reservation, identity)) {
                             failWithoutRemoving(current, "The Wi-Fi Direct group changed during startup. net2share left it unchanged.")
                             return@post
                         }
@@ -187,8 +205,9 @@ internal class WifiDirectGroupOwnerAdapter(
         currentChannel: WifiP2pManager.Channel,
         group: WifiP2pGroup,
     ) {
+        val reservation = current.reservation ?: return
         val expectedIdentity = WifiDirectGroupIdentity.from(group)
-        if (!current.reservation.matches(group) || expectedIdentity == null || current.identity != expectedIdentity) {
+        if (!reservation.matches(group) || expectedIdentity == null || current.identity != expectedIdentity) {
             failWithoutRemoving(current, "The Wi-Fi Direct group changed during startup. net2share left it unchanged.")
             return
         }
@@ -211,6 +230,7 @@ internal class WifiDirectGroupOwnerAdapter(
         currentChannel: WifiP2pManager.Channel,
         connectionInfo: WifiP2pInfo?,
     ) {
+        val reservation = current.reservation ?: return
         val p2pManager = manager ?: run {
             fail(current, "Wi-Fi Direct became unavailable while the guest group was starting.")
             return
@@ -223,12 +243,12 @@ internal class WifiDirectGroupOwnerAdapter(
                         scheduleGroupPoll(current, currentChannel)
                         return@post
                     }
-                    if (group.isGroupOwner && !current.reservation.credentialsAreReadable(group)) {
+                    if (group.isGroupOwner && !reservation.credentialsAreReadable(group)) {
                         scheduleGroupPoll(current, currentChannel)
                         return@post
                     }
                     val identity = WifiDirectGroupIdentity.from(group)
-                    if (!current.reservation.matches(group) || identity == null || identity != current.identity) {
+                    if (!reservation.matches(group) || identity == null || identity != current.identity) {
                         failWithoutRemoving(current, "The Wi-Fi Direct group changed during startup. net2share left it unchanged.")
                         return@post
                     }
@@ -247,8 +267,9 @@ internal class WifiDirectGroupOwnerAdapter(
         group: WifiP2pGroup,
         connectionInfo: WifiP2pInfo?,
     ): Boolean {
+        val reservation = current.reservation ?: return false
         val identity = WifiDirectGroupIdentity.from(group)
-        if (!current.reservation.matches(group) || identity == null || identity != current.identity) {
+        if (!reservation.matches(group) || identity == null || identity != current.identity) {
             failWithoutRemoving(current, "The Wi-Fi Direct group changed during startup. net2share left it unchanged.")
             return true
         }
@@ -259,15 +280,15 @@ internal class WifiDirectGroupOwnerAdapter(
                 true
             }
             is WifiDirectGroupOwnerDetails.Ready -> {
-                if (details.identity != current.identity || details.ssid != current.reservation.networkName ||
-                    details.passphrase != current.reservation.passphrase
+                if (details.identity != current.identity || details.ssid != reservation.networkName ||
+                    details.passphrase != reservation.passphrase
                 ) {
                     failWithoutRemoving(current, "The Wi-Fi Direct group changed during startup. net2share left it unchanged.")
                 } else if (!current.requiredWifiNetworks.all { it in UplinkSelector.wifiNetworks(connectivityManager) }) {
                     fail(current, "The existing Wi-Fi connection was lost while the guest group was starting. net2share is releasing the group; mobile data will not replace it.")
                 } else {
                     current.identity = details.identity
-                    if (!cleanup.confirmOwnership(current.reservation, details.identity)) {
+                    if (!cleanup.confirmOwnership(reservation, details.identity)) {
                         failWithoutRemoving(current, "The Wi-Fi Direct group changed during startup. net2share left it unchanged.")
                     } else {
                         markReady(current)
@@ -351,7 +372,7 @@ internal class WifiDirectGroupOwnerAdapter(
     }
 
     private fun failWithoutRemoving(current: StartOperation, message: String) {
-        cleanup.forget(current.reservation)
+        current.reservation?.let(cleanup::forget)
         clearOperation(current)
         current.onEvent(LocalHotspotEvent.Failed(message))
     }
@@ -401,8 +422,8 @@ internal class WifiDirectGroupOwnerAdapter(
     private data class StartOperation(
         val generation: Long,
         val requiredWifiNetworks: Set<Network>,
-        val reservation: WifiDirectGroupReservation,
         val onEvent: (LocalHotspotEvent) -> Unit,
+        var reservation: WifiDirectGroupReservation? = null,
         var identity: WifiDirectGroupIdentity? = null,
         var timeoutTask: Runnable? = null,
         var pollTask: Runnable? = null,
