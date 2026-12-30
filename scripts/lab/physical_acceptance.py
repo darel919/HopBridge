@@ -1,4 +1,3 @@
-import base64
 import http.client
 import ipaddress
 import json
@@ -179,16 +178,12 @@ def remove_client_connection(profile):
 
 def send_connect(fixture, destination, expected_status):
     host, port = fixture["proxyHost"], int(fixture["proxyPort"])
-    username = fixture["proxyUsername"]
-    password = fixture["proxyPassword"]
-    credential = base64.b64encode(f"{username}:{password}".encode()).decode("ascii")
     destination_authority = f"[{destination}]:443" if ":" in destination else f"{destination}:443"
     connection = socket.create_connection((host, port), timeout=15)
     try:
         request = (
             f"CONNECT {destination_authority} HTTP/1.1\r\n"
             f"Host: {destination_authority}\r\n"
-            f"Proxy-Authorization: Basic {credential}\r\n"
             "Proxy-Connection: close\r\n\r\n"
         )
         connection.sendall(request.encode("ascii"))
@@ -210,14 +205,13 @@ def fetch_controlled_probe(fixture, probe):
     if query:
         target = f"{target}?{urlencode(query)}"
     tcp = socket.create_connection((fixture["proxyHost"], int(fixture["proxyPort"])), timeout=15)
-    credential = base64.b64encode(f"{fixture['proxyUsername']}:{fixture['proxyPassword']}".encode()).decode("ascii")
     host_header = f"[{probe.hostname}]" if ":" in probe.hostname else probe.hostname
     authority = f"{host_header}:443"
     try:
         tcp.sendall(
             (
                 f"CONNECT {authority} HTTP/1.1\r\nHost: {authority}\r\n"
-                f"Proxy-Authorization: Basic {credential}\r\nProxy-Connection: keep-alive\r\n\r\n"
+                "Proxy-Connection: keep-alive\r\n\r\n"
             ).encode("ascii")
         )
         tunnel = http.client.HTTPResponse(tcp)
@@ -225,7 +219,7 @@ def fetch_controlled_probe(fixture, probe):
         status = tunnel.status
         tunnel.close()
         if status != 200:
-            raise RuntimeError(f"The authorized client CONNECT returned HTTP {status}.")
+            raise RuntimeError(f"The approved guest CONNECT returned HTTP {status}.")
         tls = ssl.create_default_context().wrap_socket(tcp, server_hostname=probe.hostname)
         try:
             tls.sendall(
@@ -280,7 +274,7 @@ def run_connected_probe(settings, probe, evidence, state):
     state["profile"] = create_client_connection(interface, fixture, run_id)
     evidence["checks"]["ownedClientJoinedHotspot"] = "passed"
     send_connect(fixture, probe.hostname, 503)
-    run_instrumentation(serial, "approvesOnlyTheClientThatReachedTheRealHotspotProxy")
+    run_instrumentation(serial, "approvesPendingGuestAddressFromRealHotspotProxy")
     evidence["checks"]["ownerApprovedConnectedClient"] = "passed"
     evidence.update(fetch_controlled_probe(fixture, probe))
     run_instrumentation(serial, "recordsSuccessfulControlledHttpsRelay")

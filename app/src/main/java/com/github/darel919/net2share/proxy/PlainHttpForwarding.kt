@@ -16,7 +16,6 @@ internal data class PlainHttpForwardRequest(
     val authority: String,
     val port: Int,
     val target: String,
-    val credential: String?,
     val headers: List<Pair<String, String>>,
 ) {
     fun toUpstreamBytes(): ByteArray = buildString {
@@ -65,7 +64,6 @@ internal object PlainHttpRequestParser {
         val connectionTokens = HashSet<String>()
         val forwardedHeaders = mutableListOf<Pair<String, String>>()
         var hostHeader: ParsedAuthority? = null
-        var credential: String? = null
         for (line in lines.drop(1)) {
             if (line.isEmpty() || line.first().isWhitespace()) {
                 return PlainHttpParseResult.Rejected(400, "invalid_header")
@@ -85,9 +83,7 @@ internal object PlainHttpRequestParser {
                     hostHeader = parseAuthority(value)
                         ?: return PlainHttpParseResult.Rejected(400, "invalid_authority")
                 }
-                "proxy-authorization" -> {
-                    credential = ConnectRequestParser.parseBasicCredential(value)
-                }
+                "proxy-authorization" -> Unit
                 "content-length" -> if (value != "0") {
                     return PlainHttpParseResult.Rejected(400, "request_body_not_allowed")
                 }
@@ -127,7 +123,6 @@ internal object PlainHttpRequestParser {
                 authority = target.authority,
                 port = target.port,
                 target = target.requestTarget,
-                credential = credential,
                 headers = safeHeaders,
             ),
         )

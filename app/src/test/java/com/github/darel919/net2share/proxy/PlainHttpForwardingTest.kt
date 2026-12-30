@@ -7,7 +7,6 @@ import java.net.InetSocketAddress
 import java.net.ServerSocket
 import java.net.Socket
 import java.net.SocketException
-import java.util.Base64
 import java.util.concurrent.CopyOnWriteArrayList
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -17,11 +16,10 @@ import org.junit.Test
 class PlainHttpForwardingTest {
     @Test
     fun parsesOnlySafeAbsoluteFormGetAndHeadRequests() {
-        val credential = Base64.getEncoder().encodeToString("net2share:session-token".toByteArray())
         val parsed = PlainHttpRequestParser.parse(
             ("GET http://Example.com/resource?q=1 HTTP/1.1\r\n" +
                 "Host: example.com:80\r\n" +
-                "Proxy-Authorization: Basic $credential\r\n" +
+                "Proxy-Authorization: Basic stale-saved-credential\r\n" +
                 "Accept: text/html\r\n" +
                 "User-Agent: browser\r\n" +
                 "Authorization: Bearer origin-secret\r\n" +
@@ -37,7 +35,6 @@ class PlainHttpForwardingTest {
         assertEquals("GET", parsed.request.method)
         assertEquals("/resource?q=1", parsed.request.target)
         assertEquals(80, parsed.request.port)
-        assertEquals("session-token", parsed.request.credential)
         assertEquals(listOf("accept"), parsed.request.headers.map { it.first })
         assertEquals("HEAD", head.request.method)
         assertFalse(forwarded.contains("Proxy-Authorization"))
@@ -149,10 +146,9 @@ class PlainHttpForwardingTest {
     }
 
     private fun request(): String {
-        val credential = Base64.getEncoder().encodeToString("net2share:session-token".toByteArray())
         return "GET http://example.com/public?q=1 HTTP/1.1\r\n" +
             "Host: example.com\r\n" +
-            "Proxy-Authorization: Basic $credential\r\n" +
+            "Proxy-Authorization: Basic stale-saved-credential\r\n" +
             "Accept: text/html,*/*\r\n" +
             "User-Agent: guest-browser\r\n" +
             "Authorization: Bearer origin-secret\r\n" +
@@ -177,7 +173,7 @@ class PlainHttpForwardingTest {
         binding = binding,
         localAddresses = setOf(binding.address),
         outboundNetwork = network,
-        sessionToken = "session-token",
+        requireGuestApproval = true,
         diagnostics = ProxyDiagnostics(),
         onEvent = {},
         preferredPort = 0,

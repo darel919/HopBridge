@@ -7,7 +7,6 @@ import java.net.Inet6Address
 import java.net.InetAddress
 import java.net.SocketTimeoutException
 import java.nio.charset.StandardCharsets
-import java.util.Base64
 
 internal sealed interface ConnectParseResult {
     data class Valid(val request: ConnectRequest) : ConnectParseResult
@@ -17,7 +16,6 @@ internal sealed interface ConnectParseResult {
 internal data class ConnectRequest(
     val host: String,
     val port: Int,
-    val credential: String?,
 )
 
 internal object ConnectRequestParser {
@@ -81,7 +79,6 @@ internal object ConnectRequestParser {
         }
         val authority = parseAuthority(requestLine[1])
             ?: return ConnectParseResult.Rejected(400, "invalid_authority")
-        var credential: String? = null
         val seenHeaders = HashSet<String>()
         for (line in lines.drop(1)) {
             if (line.isEmpty() || line.first().isWhitespace()) {
@@ -104,9 +101,7 @@ internal object ConnectRequestParser {
                 return ConnectParseResult.Rejected(400, "invalid_header")
             }
             when (normalizedName) {
-                "proxy-authorization" -> {
-                    credential = parseBasicCredential(value)
-                }
+                "proxy-authorization" -> Unit
                 "content-length" -> {
                     if (value != "0") return ConnectParseResult.Rejected(400, "request_body_not_allowed")
                 }
@@ -115,7 +110,7 @@ internal object ConnectRequestParser {
                 }
             }
         }
-        return ConnectParseResult.Valid(ConnectRequest(authority.first, authority.second, credential))
+        return ConnectParseResult.Valid(ConnectRequest(authority.first, authority.second))
     }
 
     private fun parseAuthority(value: String): Pair<String, Int>? {
@@ -160,14 +155,4 @@ internal object ConnectRequestParser {
         }
     }
 
-    internal fun parseBasicCredential(value: String): String? {
-        val separator = value.indexOf(' ')
-        if (separator <= 0 || !value.substring(0, separator).equals("Basic", ignoreCase = true)) return null
-        val decoded = runCatching { Base64.getDecoder().decode(value.substring(separator + 1).trim()) }.getOrNull()
-            ?: return null
-        val pair = String(decoded, StandardCharsets.UTF_8)
-        val colon = pair.indexOf(':')
-        if (colon < 0 || pair.substring(0, colon) != "net2share") return null
-        return pair.substring(colon + 1).takeIf(String::isNotEmpty)
-    }
 }

@@ -118,7 +118,7 @@ class LocalSetupServerTest {
     }
 
     @Test
-    fun pageRendererReceivesSafeEndpointAndAuthenticationContract() {
+    fun pageRendererReceivesSafeEndpointAndGuestApprovalMode() {
         val modelRef = AtomicReference<GuestSetupPageModel?>()
         fixture(renderer = GuestSetupPageRenderer { model, _ ->
             modelRef.set(model)
@@ -133,17 +133,16 @@ class LocalSetupServerTest {
 
             assertTrue(response.startsWith("HTTP/1.1 200 OK"))
             assertEquals("http://${fixture.binding.hostAddress}:${fixture.port}/proxy.pac", model.pacUrl)
-            assertEquals("net2share", model.proxyAuthenticationUsername)
             assertEquals(GuestSetupLanguage.Indonesian, model.language)
             assertEquals(GuestPlatform.Other, model.suggestedPlatform)
-            assertTrue(model.proxyAuthenticationRequired)
+            assertFalse(model.requireGuestApproval)
             assertFalse(model.toString().contains("session-token"))
             assertEquals(1L, fixture.state.observations().instructionsOpenedCount)
         }
     }
 
     @Test
-    fun guestPageUsesBilingualStaticMarkupAndDoesNotExposeSessionCredentials() {
+    fun guestPageUsesBilingualStaticMarkupWithoutProxyAuthentication() {
         fixture().use { fixture ->
             val response = request(
                 fixture.port,
@@ -156,8 +155,11 @@ class LocalSetupServerTest {
             assertTrue(response.contains("Content-Security-Policy: default-src 'none'; style-src 'unsafe-inline'"))
             assertTrue(body.contains("<html lang=\"id\">"))
             assertTrue(body.contains("Pengaturan otomatis"))
-            assertTrue(body.contains("HTTP 407"))
-            assertTrue(body.contains("Proxy-Authenticate: Basic realm=&quot;net2share&quot;"))
+            assertTrue(body.contains("Persetujuan tamu tidak aktif"))
+            assertTrue(body.contains("Kata sandi proxy tidak digunakan"))
+            assertFalse(body.contains("HTTP 407"))
+            assertFalse(body.contains("Proxy-Authenticate"))
+            assertFalse(body.contains("PIN proxy"))
             assertTrue(body.contains("name=\"platform\""))
             assertTrue(body.contains("readonly"))
             assertFalse(body.contains("<script"))
@@ -166,17 +168,27 @@ class LocalSetupServerTest {
     }
 
     @Test
-    fun guestInstructionsSeparateWifiPasswordFromProxyPinAndExplainApprovalStatus() {
+    fun guestPageExplainsManualApprovalOnlyWhenTheSessionRequiresIt() {
+        fixture(requireGuestApproval = true).use { fixture ->
+            val body = responseBody(request(fixture.port, "GET / HTTP/1.1"))
+
+            assertTrue(body.contains("Guest approval is on for this session"))
+            assertFalse(body.contains("Guest approval is off"))
+            assertTrue(body.contains("does not verify a device name or MAC address"))
+        }
+    }
+
+    @Test
+    fun guestInstructionsDescribeAuthOffRecoveryAndConditionalApproval() {
         val copy = GuestSetupCopy.forLanguage(GuestSetupLanguage.English)
         val appleGuide = copy.guides.getValue(GuestPlatform.Apple).setup.joinToString(" ")
 
-        assertTrue(copy.manualText.contains("eight-digit proxy PIN"))
-        assertTrue(copy.manualText.contains("Wi-Fi password"))
-        assertTrue(copy.authenticationBody.contains("For a 503, check the tablet for an approval request"))
-        assertTrue(copy.authenticationBody.contains("A 403 can mean another device has the approval slot or the destination is blocked"))
-        assertTrue(copy.authenticationBody.contains("A 429 asks you to wait 30 seconds"))
-        assertTrue(appleGuide.contains("enable Authentication"))
-        assertTrue(appleGuide.contains("Automatic authentication is not verified"))
+        assertTrue(copy.manualText.contains("Leave proxy authentication off"))
+        assertTrue(copy.manualText.contains("clear any saved proxy username or password"))
+        assertTrue(copy.approvalRequiredBody.contains("one guest network address at a time"))
+        assertTrue(copy.approvalOffBody.contains("No proxy password is used"))
+        assertTrue(appleGuide.contains("turn Authentication off"))
+        assertTrue(appleGuide.contains("If guest approval is on"))
     }
 
     @Test
@@ -204,7 +216,7 @@ class LocalSetupServerTest {
             binding = binding,
             localAddresses = setOf(binding.address),
             outboundNetwork = UnusedOutboundNetwork,
-            sessionToken = "session-token",
+            requireGuestApproval = false,
             diagnostics = ProxyDiagnostics(),
             onEvent = {},
             preferredPort = 0,
@@ -228,7 +240,8 @@ class LocalSetupServerTest {
         renderer: GuestSetupPageRenderer = ExistingGuestSetupPageRenderer,
         onObservation: (Long) -> Unit = {},
         runHealthCheck: Boolean = true,
-    ): Fixture = fixture(loopbackBinding(), 8080, renderer, onObservation, runHealthCheck)
+        requireGuestApproval: Boolean = false,
+    ): Fixture = fixture(loopbackBinding(), 8080, renderer, onObservation, runHealthCheck, requireGuestApproval)
 
     private fun fixture(
         binding: HotspotInterfaceBinding,
@@ -236,6 +249,7 @@ class LocalSetupServerTest {
         renderer: GuestSetupPageRenderer = ExistingGuestSetupPageRenderer,
         onObservation: (Long) -> Unit = {},
         runHealthCheck: Boolean = true,
+        requireGuestApproval: Boolean = false,
     ): Fixture {
         val server = LocalSetupServer(binding, renderer, preferredPort = 0, onObservation = onObservation)
         val setupPort = server.bind()
@@ -247,8 +261,9 @@ class LocalSetupServerTest {
                 setupListenerReady = true,
                 proxyListenerReady = true,
                 proxyTrafficReady = true,
-                approvalState = SetupApprovalState.AwaitingRequest,
+                approvalState = if (requireGuestApproval) SetupApprovalState.AwaitingRequest else SetupApprovalState.NotRequired,
                 pacEnabled = true,
+                requireGuestApproval = requireGuestApproval,
             ),
         ) { 100L }
         server.start(state)

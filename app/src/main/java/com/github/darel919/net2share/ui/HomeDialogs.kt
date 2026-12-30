@@ -33,6 +33,7 @@ internal fun HomeDialogLayer(
     updateState: UpdateUiState,
     notice: SetupNotice?,
     hotspotSettings: HotspotSettings,
+    requireGuestApproval: Boolean,
     rememberHotspotCredentials: Boolean,
     rememberedHotspotCredentialsUnavailable: Boolean,
     customizationAvailability: HotspotCustomizationAvailability,
@@ -50,6 +51,7 @@ internal fun HomeDialogLayer(
     endpointFocusRequester: FocusRequester,
     onHotspotSettingsChange: (HotspotSettings) -> Unit,
     onRememberHotspotCredentialsChange: (Boolean) -> Unit,
+    onRequireGuestApprovalChange: (Boolean) -> Unit,
     onKeepScreenOn: (Boolean) -> Unit,
     onAdvancedOptionsChange: (Boolean) -> Unit,
     onLimitEnabled: (Boolean) -> Unit,
@@ -71,6 +73,7 @@ internal fun HomeDialogLayer(
     if (showSettings) SettingsDialog(
         snapshot,
         hotspotSettings,
+        requireGuestApproval,
         rememberHotspotCredentials,
         rememberedHotspotCredentialsUnavailable,
         customizationAvailability,
@@ -84,6 +87,7 @@ internal fun HomeDialogLayer(
         endpointFocusRequester,
         onHotspotSettingsChange,
         onRememberHotspotCredentialsChange,
+        onRequireGuestApprovalChange,
         onKeepScreenOn,
         onAdvancedOptionsChange,
         onLimitEnabled,
@@ -118,6 +122,7 @@ internal fun HomeDialogLayer(
 private fun SettingsDialog(
     snapshot: HotspotSnapshot,
     hotspotSettings: HotspotSettings,
+    requireGuestApproval: Boolean,
     rememberHotspotCredentials: Boolean,
     rememberedHotspotCredentialsUnavailable: Boolean,
     customizationAvailability: HotspotCustomizationAvailability,
@@ -131,6 +136,7 @@ private fun SettingsDialog(
     endpointFocusRequester: FocusRequester,
     onHotspotSettingsChange: (HotspotSettings) -> Unit,
     onRememberHotspotCredentialsChange: (Boolean) -> Unit,
+    onRequireGuestApprovalChange: (Boolean) -> Unit,
     onKeepScreenOn: (Boolean) -> Unit,
     onAdvancedOptionsChange: (Boolean) -> Unit,
     onLimitEnabled: (Boolean) -> Unit,
@@ -157,6 +163,11 @@ private fun SettingsDialog(
                     paused != null -> HotspotReservationCard(paused.ssid, paused.passphrase, paused.accessMode)
                     else -> HotspotSettingsCard(hotspotSettings, customizationAvailability, onHotspotSettingsChange)
                 }
+                RequireGuestApprovalControl(
+                    enabled = requireGuestApproval,
+                    sessionRunning = snapshot.hasStoppableSession,
+                    onChange = onRequireGuestApprovalChange,
+                )
                 if (customizationAvailability.available || rememberHotspotCredentials || rememberedHotspotCredentialsUnavailable || confirmedCustomSession) {
                     RememberHotspotCredentialsControl(
                         enabled = rememberHotspotCredentials,
@@ -170,7 +181,7 @@ private fun SettingsDialog(
                         Text("Current live PAC URL", style = MaterialTheme.typography.labelMedium)
                         SelectionContainer { Text(pacUrl, style = MaterialTheme.typography.bodySmall) }
                         Text(
-                            "Reconnect with this session’s PAC URL. Saved Wi-Fi details do not restore an older PAC address; owner approval and proxy authentication still apply.",
+                            "Reconnect with this session’s PAC URL. Saved Wi-Fi details do not restore an older PAC address. Guest approval follows the setting selected before this session started.",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
@@ -204,6 +215,38 @@ private fun SettingsDialog(
             }
         },
     )
+}
+
+@Composable
+private fun RequireGuestApprovalControl(
+    enabled: Boolean,
+    sessionRunning: Boolean,
+    onChange: (Boolean) -> Unit,
+) {
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        Switch(
+            checked = enabled,
+            onCheckedChange = onChange,
+            modifier = Modifier.semantics { contentDescription = "Require guest approval for the next session" },
+        )
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Text("Require guest approval")
+            Text(
+                if (sessionRunning) {
+                    "Applies to the next session. Stop sharing before changing this setting."
+                } else if (enabled) {
+                    "On for the next session. Only one guest network address can be approved at a time."
+                } else {
+                    "Off by default. Any device on the protected guest Wi-Fi can use the proxy within session limits."
+                },
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+    }
 }
 
 @Composable

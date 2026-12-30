@@ -67,8 +67,8 @@ internal object ExistingGuestSetupPageRenderer : GuestSetupPageRenderer {
             append("<p id=\"select-hint\" class=\"muted\">").append(escape(copy.selectHint)).append("</p>")
             if (model.proxyReady) append("<p class=\"ready\">").append(escape(copy.pacReady)).append("</p>")
         }
-        append("<p>").append(escape(copy.authenticationTitle)).append(" ")
-            .append(escape(model.proxyAuthenticationUsername)).append(". ").append(escape(copy.authenticationBody)).append("</p>")
+        val accessBody = if (model.requireGuestApproval) copy.approvalRequiredBody else copy.approvalOffBody
+        append("<p>").append(escape(copy.accessTitle)).append(" ").append(escape(accessBody)).append("</p>")
         append("</section>")
     }
 

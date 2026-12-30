@@ -2,19 +2,18 @@ package com.github.darel919.net2share.proxy
 
 import java.io.ByteArrayInputStream
 import java.nio.charset.StandardCharsets
-import java.util.Base64
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class ConnectRequestParserTest {
     @Test
-    fun parsesAuthenticatedConnectAndBracketedIpv6() {
-        val credential = Base64.getEncoder().encodeToString("net2share:session-secret".toByteArray())
+    fun parsesConnectAndIgnoresPreviouslySavedProxyAuthorization() {
         val parsed = ConnectRequestParser.parse(
-            "CONNECT example.com:443 HTTP/1.1\r\nProxy-Authorization: Basic $credential\r\n\r\n",
+            "CONNECT example.com:443 HTTP/1.1\r\nProxy-Authorization: Basic stale-saved-credential\r\n\r\n",
         ) as ConnectParseResult.Valid
         val ipv6 = ConnectRequestParser.parse(
             "CONNECT [2606:4700:4700::1111]:443 HTTP/1.1\r\nHost: [2606:4700:4700::1111]:443\r\n\r\n",
@@ -22,27 +21,8 @@ class ConnectRequestParserTest {
 
         assertEquals("example.com", parsed.request.host)
         assertEquals(443, parsed.request.port)
-        assertEquals("session-secret", parsed.request.credential)
+        assertFalse(parsed.request.toString().contains("stale-saved-credential"))
         assertEquals("2606:4700:4700::1111", ipv6.request.host)
-    }
-
-    @Test
-    fun preservesLeadingZeroesInBasicProxyPin() {
-        val credential = Base64.getEncoder().encodeToString("net2share:01234567".toByteArray())
-        val parsed = ConnectRequestParser.parse(
-            "CONNECT example.com:443 HTTP/1.1\r\nProxy-Authorization: Basic $credential\r\n\r\n",
-        ) as ConnectParseResult.Valid
-
-        assertEquals("01234567", parsed.request.credential)
-    }
-
-    @Test
-    fun leavesMalformedBasicCredentialsForTheAuthenticationChallenge() {
-        val parsed = ConnectRequestParser.parse(
-            "CONNECT example.com:443 HTTP/1.1\r\nProxy-Authorization: Basic not-base64\r\n\r\n",
-        ) as ConnectParseResult.Valid
-
-        assertNull(parsed.request.credential)
     }
 
     @Test

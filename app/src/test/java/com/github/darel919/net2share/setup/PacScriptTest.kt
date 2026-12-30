@@ -43,17 +43,14 @@ class PacScriptTest {
     }
 
     @Test
-    fun validatesListenerPortsAndKeepsProxyAuthenticationInPageContract() {
+    fun validatesListenerPortsAndKeepsApprovalModeInPageContract() {
         val binding = binding("192.168.48.1")
         val model = snapshot(binding, generation = 1L).guestPageModel()
 
         assertEquals(8081, ListenerPort.from(8081).number)
         assertTrue(runCatching { ListenerPort.from(0) }.isFailure)
         assertTrue(runCatching { ListenerPort.from(65_536) }.isFailure)
-        assertTrue(model.proxyAuthenticationRequired)
-        assertTrue(model.proxyAuthenticationUsesStandardChallenge)
-        assertEquals("net2share", model.proxyAuthenticationUsername)
-        assertTrue(model.manualFallbackWhenClientCannotAuthenticate)
+        assertFalse(model.requireGuestApproval)
         assertTrue(model.pacUrl!!.endsWith("/proxy.pac"))
         assertFalse(model.toString().contains("session-token"))
     }
@@ -65,7 +62,7 @@ class PacScriptTest {
         setupListenerReady = true,
         proxyListenerReady = true,
         proxyTrafficReady = true,
-        approvalState = SetupApprovalState.AwaitingRequest,
+        approvalState = SetupApprovalState.NotRequired,
         pacEnabled = true,
     )
 

@@ -121,7 +121,7 @@ private fun PacToggle(enabled: Boolean, onChange: (Boolean) -> Unit) {
         Column(Modifier.weight(1f)) {
             Text("Automatic setup with PAC", style = MaterialTheme.typography.titleSmall)
             Text(
-                if (enabled) "Available when a client supports local PAC and proxy authentication."
+                if (enabled) "Available when a client supports local PAC."
                 else "Off for this and future sessions. Manual proxy settings remain available.",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -136,24 +136,19 @@ private fun ManualProxySettings(
     setupUrl: String?,
     copyText: (String, String) -> Unit,
 ) {
-    var revealPin by remember(snapshot.sessionId) { mutableStateOf(false) }
     Text("Manual proxy settings", style = MaterialTheme.typography.titleMedium)
     DetailLine("Proxy host", snapshot.proxyHost)
     DetailLine("Port", snapshot.proxyPort.toString())
-    Text("Proxy username: net2share", style = MaterialTheme.typography.bodyMedium)
-    DetailLine("Proxy PIN (8 digits)", if (revealPin) snapshot.proxyPin else "••••••••")
     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         CopyButton("Copy host", "Proxy host", snapshot.proxyHost, copyText)
         CopyButton("Copy port", "Proxy port", snapshot.proxyPort.toString(), copyText)
     }
-    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        TextButton(onClick = { revealPin = !revealPin }) {
-            Text(if (revealPin) "Hide proxy PIN" else "Show proxy PIN")
-        }
-        if (revealPin) CopyButton("Copy proxy PIN", "Proxy PIN", snapshot.proxyPin, copyText)
-    }
     Text(
-        "The Wi-Fi password only joins this network. The separate eight-digit proxy PIN answers the HTTP Basic challenge. A 407 means the proxy credentials are missing or incorrect. For a 503, check the tablet for an approval request or an unavailable connection. A 403 can mean another device has the approval slot or the destination is blocked. Five invalid PIN attempts trigger a 30-second 429 retry delay. PAC cannot contain the PIN. iPhone Automatic authentication is unverified; use Manual with Authentication enabled if it keeps asking.",
+        if (snapshot.setup.requireGuestApproval) {
+            "Leave proxy authentication off and clear any saved proxy username or password. The owner must approve the first request before the proxy opens an outbound connection. Approval is tied to the guest network address for this session, not a verified device name or MAC address."
+        } else {
+            "Leave proxy authentication off and clear any saved proxy username or password. Any device on this protected guest Wi-Fi can use the proxy within session limits and destination rules."
+        },
         style = MaterialTheme.typography.bodySmall,
         color = MaterialTheme.colorScheme.onSurfaceVariant,
     )
@@ -170,7 +165,7 @@ private fun SetupObservations(snapshot: HotspotSnapshot.Active, observations: Se
         ObservationLine("Setup service ready", if (snapshot.setup.setupListenerReady) "Ready" else "Unavailable")
         ObservationLine("Instructions opened", (observations?.instructionsOpenedCount ?: 0L).toString())
         ObservationLine("PAC requested", (observations?.pacResponseCount ?: 0L).toString())
-        ObservationLine("Device approval", approvalObservation(snapshot))
+        ObservationLine("Guest approval", approvalObservation(snapshot))
         ObservationLine("Proxy use", proxyObservation(snapshot))
         Text(
             "These are separate events. A page open or PAC fetch does not mean settings were saved or a browser used the proxy.",
@@ -223,9 +218,10 @@ private fun ObservationLine(label: String, value: String) {
 }
 
 private fun approvalObservation(snapshot: HotspotSnapshot.Active): String = when {
+    !snapshot.setup.requireGuestApproval -> "Not required for this session"
     snapshot.approvalPending -> "Waiting for host approval"
     snapshot.peerApproved -> "Approved for this session"
-    else -> "No authenticated request"
+    else -> "No guest request yet"
 }
 
 private fun proxyObservation(snapshot: HotspotSnapshot.Active): String = when {

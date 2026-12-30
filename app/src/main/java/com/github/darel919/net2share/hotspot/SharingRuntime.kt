@@ -22,10 +22,7 @@ import com.github.darel919.net2share.setup.SetupServiceStatus
 internal data class RuntimeReady(
     val proxyHost: String,
     val proxyPort: Int,
-    val proxyPin: String,
-) {
-    override fun toString(): String = "RuntimeReady(<redacted>)"
-}
+)
 
 internal class SharingRuntime(
     private val connectivityManager: ConnectivityManager,
@@ -46,6 +43,7 @@ internal class SharingRuntime(
     private var lastProxyPort: Int? = null
     private var pacEnabled = true
     private var plainHttpForwardingEnabled = false
+    private var requireGuestApproval = false
     private var verificationEndpoint: String? = null
     @Volatile private var lastExternalAddress: java.net.InetAddress? = null
     private var externalObservation: ExternalSourceObservation? = null
@@ -53,7 +51,6 @@ internal class SharingRuntime(
     private var bytesToInternetBeforePause = 0L
     private var bytesFromInternetBeforePause = 0L
     private var limitReachedBeforePause = false
-    private val proxyPinGenerator = ProxyPinGenerator()
 
     fun start(
         sessionId: Long,
@@ -65,6 +62,7 @@ internal class SharingRuntime(
         byteLimit: Long?,
         verificationEndpoint: String?,
         pacEnabled: Boolean,
+        requireGuestApproval: Boolean,
         plainHttpForwardingEnabled: Boolean = false,
     ): Result<RuntimeReady> {
         this.sessionId = sessionId
@@ -73,6 +71,7 @@ internal class SharingRuntime(
         sessionByteLimit = byteLimit
         this.verificationEndpoint = verificationEndpoint?.takeIf(String::isNotBlank)
         this.pacEnabled = pacEnabled
+        this.requireGuestApproval = requireGuestApproval
         this.plainHttpForwardingEnabled = plainHttpForwardingEnabled
         bytesToInternetBeforePause = 0L
         bytesFromInternetBeforePause = 0L
@@ -89,6 +88,7 @@ internal class SharingRuntime(
         byteLimit: Long?,
         verificationEndpoint: String?,
         pacEnabled: Boolean,
+        requireGuestApproval: Boolean,
         plainHttpForwardingEnabled: Boolean = false,
     ): SetupServiceStatus {
         sourceMonitor?.close()
@@ -103,6 +103,7 @@ internal class SharingRuntime(
         sessionByteLimit = byteLimit
         this.verificationEndpoint = verificationEndpoint?.takeIf(String::isNotBlank)
         this.pacEnabled = pacEnabled
+        this.requireGuestApproval = requireGuestApproval
         this.plainHttpForwardingEnabled = plainHttpForwardingEnabled
         lastProxyPort = DEFAULT_PROXY_PORT
         bytesToInternetBeforePause = 0L
@@ -165,9 +166,11 @@ internal class SharingRuntime(
             setupListenerReady = false,
             proxyListenerReady = proxy?.isListenerReady() == true,
             proxyTrafficReady = proxy?.snapshot()?.trafficEnabled == true,
-            approvalState = proxy?.snapshot()?.access?.toSetupApprovalState() ?: SetupApprovalState.AwaitingRequest,
+            approvalState = proxy?.snapshot()?.access?.toSetupApprovalState()
+                ?: if (requireGuestApproval) SetupApprovalState.AwaitingRequest else SetupApprovalState.NotRequired,
             unavailableReason = null,
             observations = SetupObservationSnapshot.empty(sessionId),
+            requireGuestApproval = requireGuestApproval,
             plainHttpForwardingEnabled = plainHttpForwardingEnabled,
         )
         return localSetupRuntime.update(input)
@@ -213,6 +216,7 @@ internal class SharingRuntime(
         sessionByteLimit = null
         verificationEndpoint = null
         pacEnabled = true
+        requireGuestApproval = false
         bytesToInternetBeforePause = 0L
         bytesFromInternetBeforePause = 0L
         limitReachedBeforePause = false
@@ -233,12 +237,11 @@ internal class SharingRuntime(
             return Result.failure(IllegalStateException("Session data limit reached. Stop and start a new session to reset it."))
         }
         val callbackSessionId = sessionId
-        val pin = proxyPinGenerator.nextPin()
         val nextProxy = HttpConnectProxy(
             binding = currentBinding,
             localAddresses = localAddresses,
             outboundNetwork = AndroidOutboundNetwork(uplink.network),
-            sessionToken = pin,
+            requireGuestApproval = requireGuestApproval,
             diagnostics = diagnostics,
             onEvent = { event -> callbackHandler.post { onEvent(callbackSessionId, event, eventMessage(event)) } },
             byteLimit = remaining,
@@ -299,7 +302,7 @@ internal class SharingRuntime(
             }
         }
         updateSetupSnapshot()
-        return Result.success(RuntimeReady(currentBinding.hostAddress, port, pin))
+        return Result.success(RuntimeReady(currentBinding.hostAddress, port))
     }
 
     private fun onSourceProbeResult(sessionId: Long, result: Result<ExternalProbeResult>) {
@@ -354,6 +357,7 @@ internal class SharingRuntime(
             proxyTrafficReady = metrics?.trafficEnabled == true,
             approvalState = metrics?.access?.toSetupApprovalState() ?: SetupApprovalState.AwaitingRequest,
             pacEnabled = pacEnabled,
+            requireGuestApproval = requireGuestApproval,
             plainHttpForwardingEnabled = plainHttpForwardingEnabled,
         )
     }
@@ -370,6 +374,7 @@ internal class SharingRuntime(
     }
 
     private fun PeerAccessState.toSetupApprovalState(): SetupApprovalState = when {
+        !requireGuestApproval -> SetupApprovalState.NotRequired
         approvalPending -> SetupApprovalState.PendingApproval
         peerApproved -> SetupApprovalState.Approved
         else -> SetupApprovalState.AwaitingRequest

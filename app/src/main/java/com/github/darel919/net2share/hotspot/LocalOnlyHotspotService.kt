@@ -76,6 +76,7 @@ class LocalOnlyHotspotService : Service() {
                 intent.getBooleanExtra(EXTRA_ALLOW_METERED, false),
                 intent.getLongExtra(EXTRA_BYTE_LIMIT, 0L).takeIf { it > 0L },
                 intent.getStringExtra(EXTRA_VERIFICATION_ENDPOINT),
+                intent.getBooleanExtra(EXTRA_REQUIRE_GUEST_APPROVAL, false),
                 HotspotSettings(
                     intent.getStringExtra(EXTRA_SSID).orEmpty(),
                     intent.getStringExtra(EXTRA_PASSPHRASE).orEmpty(),
@@ -156,6 +157,7 @@ class LocalOnlyHotspotService : Service() {
         allowMetered: Boolean,
         byteLimit: Long?,
         verificationEndpoint: String?,
+        requireGuestApproval: Boolean,
         settings: HotspotSettings,
     ) {
         if (UpdateOperationGate.installPhase(this) != null) return
@@ -186,6 +188,7 @@ class LocalOnlyHotspotService : Service() {
             verificationEndpoint,
             isPacEnabled(),
             isPlainHttpForwardingEnabled(),
+            requireGuestApproval,
         )
     }
 
@@ -275,13 +278,15 @@ class LocalOnlyHotspotService : Service() {
                 if (snapshot.byteLimit != null && total.toDouble() >= snapshot.byteLimit.toDouble() * 0.8) {
                     "Near session data limit"
                 } else if (snapshot.hasExchangedBytes) {
-                    "Sharing with one approved device"
+                    if (snapshot.setup.requireGuestApproval) "Sharing with approved guest address" else "Sharing with guest devices"
                 } else if (snapshot.peerApproved && snapshot.activeStreams > 0) {
                     "Proxy tunnel open; waiting for data"
                 } else if (snapshot.peerApproved) {
-                    "Device approved; waiting for proxy traffic"
+                    "Guest address approved; waiting for proxy traffic"
+                } else if (!snapshot.setup.requireGuestApproval) {
+                    "Ready for guest proxy traffic"
                 } else {
-                    "Waiting for device approval"
+                    "Waiting for guest approval"
                 }
             }
             is HotspotSnapshot.Paused -> "Sharing paused. ${snapshot.reason}"
@@ -359,6 +364,7 @@ class LocalOnlyHotspotService : Service() {
         private const val EXTRA_ALLOW_METERED = "com.github.darel919.net2share.extra.ALLOW_METERED"
         private const val EXTRA_BYTE_LIMIT = "com.github.darel919.net2share.extra.BYTE_LIMIT"
         private const val EXTRA_VERIFICATION_ENDPOINT = "com.github.darel919.net2share.extra.VERIFICATION_ENDPOINT"
+        private const val EXTRA_REQUIRE_GUEST_APPROVAL = "com.github.darel919.net2share.extra.REQUIRE_GUEST_APPROVAL"
         private const val EXTRA_SSID = "com.github.darel919.net2share.extra.HOTSPOT_SSID"
         private const val EXTRA_PASSPHRASE = "com.github.darel919.net2share.extra.HOTSPOT_PASSPHRASE"
         private const val NOTIFICATION_CHANNEL_ID = "sharing_session"
@@ -369,8 +375,10 @@ class LocalOnlyHotspotService : Service() {
         private const val KEY_UNCLEAN_EXIT = "unclean_exit"
         private const val KEY_PAC_ENABLED = "pac_enabled"
         private const val KEY_PLAIN_HTTP_FORWARDING_ENABLED = "plain_http_forwarding_enabled"
+        private const val KEY_REQUIRE_GUEST_APPROVAL = "require_guest_approval"
         private const val PAC_ENABLED_BY_DEFAULT = true
         private const val PLAIN_HTTP_FORWARDING_DISABLED_BY_DEFAULT = false
+        private const val REQUIRE_GUEST_APPROVAL_BY_DEFAULT = false
         private const val WAKE_LOCK_TAG = "net2share:sharing-session"
         private const val WAKE_LOCK_LEASE_MILLIS = 10 * 60 * 1000L
         private const val WAKE_LOCK_RENEW_MILLIS = 8 * 60 * 1000L
@@ -391,15 +399,28 @@ class LocalOnlyHotspotService : Service() {
             allowMetered: Boolean,
             byteLimit: Long?,
             verificationEndpoint: String?,
+            requireGuestApproval: Boolean,
         ) {
             val intent = Intent(context, LocalOnlyHotspotService::class.java)
                     .setAction(ACTION_START)
                     .putExtra(EXTRA_ALLOW_METERED, allowMetered)
                     .putExtra(EXTRA_BYTE_LIMIT, byteLimit ?: 0L)
+                    .putExtra(EXTRA_REQUIRE_GUEST_APPROVAL, requireGuestApproval)
             if (verificationEndpoint != null) intent.putExtra(EXTRA_VERIFICATION_ENDPOINT, verificationEndpoint)
             if (settings.ssid.isNotEmpty()) intent.putExtra(EXTRA_SSID, settings.ssid)
             if (settings.passphrase.isNotEmpty()) intent.putExtra(EXTRA_PASSPHRASE, settings.passphrase)
             context.startForegroundService(intent)
+        }
+
+        fun readRequireGuestApproval(context: Context): Boolean = context
+            .getSharedPreferences(PREFERENCES, Context.MODE_PRIVATE)
+            .getBoolean(KEY_REQUIRE_GUEST_APPROVAL, REQUIRE_GUEST_APPROVAL_BY_DEFAULT)
+
+        fun saveRequireGuestApproval(context: Context, enabled: Boolean) {
+            context.getSharedPreferences(PREFERENCES, Context.MODE_PRIVATE)
+                .edit()
+                .putBoolean(KEY_REQUIRE_GUEST_APPROVAL, enabled)
+                .apply()
         }
 
         fun stop(context: Context) {

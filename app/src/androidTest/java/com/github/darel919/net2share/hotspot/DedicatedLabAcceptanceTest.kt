@@ -32,7 +32,13 @@ class DedicatedLabAcceptanceTest {
             ?: throw AssertionError("The dedicated lab controlled probe URL was not provided.")
         assertLabPrerequisites(context)
         instrumentation.startActivitySync(Intent(context, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
-        LocalOnlyHotspotService.start(context, allowMetered = false, byteLimit = null, verificationEndpoint = probeEndpoint)
+        LocalOnlyHotspotService.start(
+            context,
+            allowMetered = false,
+            byteLimit = null,
+            verificationEndpoint = probeEndpoint,
+            requireGuestApproval = true,
+        )
         try {
             withService(context) { service ->
                 val active = waitForActive(service) { it.proxyReady && it.externalObservation != null }
@@ -46,7 +52,7 @@ class DedicatedLabAcceptanceTest {
     }
 
     @Test
-    fun approvesOnlyTheClientThatReachedTheRealHotspotProxy() {
+    fun approvesPendingGuestAddressFromRealHotspotProxy() {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         withService(context) { service ->
             val active = waitForActive(service) { it.approvalPending }
@@ -79,7 +85,13 @@ class DedicatedLabAcceptanceTest {
         withService(context) { service ->
             repeat(START_STOP_CYCLE_COUNT) {
                 val cycleStartedAt = SystemClock.elapsedRealtime()
-                LocalOnlyHotspotService.start(context, allowMetered = false, byteLimit = null, verificationEndpoint = null)
+                LocalOnlyHotspotService.start(
+                    context,
+                    allowMetered = false,
+                    byteLimit = null,
+                    verificationEndpoint = null,
+                    requireGuestApproval = false,
+                )
                 waitForActive(service) { true }
                 service.stopHotspotSession()
                 waitForStopped(service)
@@ -170,8 +182,6 @@ class DedicatedLabAcceptanceTest {
             .put("wifiPassword", active.passphrase)
             .put("proxyHost", active.proxyHost)
             .put("proxyPort", active.proxyPort)
-            .put("proxyUsername", PROXY_USERNAME)
-            .put("proxyPassword", active.proxyPin)
             .put("probeAddressFamily", active.externalObservation?.addressFamily)
         fixtureFile().writeText(payload.toString(), Charsets.UTF_8)
     }
@@ -197,7 +207,6 @@ class DedicatedLabAcceptanceTest {
 
     private companion object {
         const val PROBE_ENDPOINT_ARGUMENT = "net2shareLabProbeUrl"
-        const val PROXY_USERNAME = "net2share"
         const val FIXTURE_FILE_NAME = "net2share-lab-session.json"
         const val METRICS_FILE_NAME = "net2share-lab-metrics.json"
         const val CYCLE_METRICS_FILE_NAME = "net2share-lab-cycles.json"

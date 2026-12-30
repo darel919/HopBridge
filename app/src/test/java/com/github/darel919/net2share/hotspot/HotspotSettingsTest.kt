@@ -30,7 +30,7 @@ class HotspotSettingsTest {
             setupListenerReady = false,
             proxyListenerReady = false,
             proxyTrafficReady = false,
-            approvalState = SetupApprovalState.AwaitingRequest,
+            approvalState = SetupApprovalState.NotRequired,
             unavailableReason = null,
             observations = SetupObservationSnapshot.empty(1L),
         )
@@ -41,7 +41,6 @@ class HotspotSettingsTest {
             customCredentialsConfirmed = true,
             proxyHost = "127.0.0.1",
             proxyPort = 8080,
-            proxyPin = "01234567",
             helpUrl = "",
             byteLimit = null,
             proxyReady = false,
@@ -90,7 +89,6 @@ class HotspotSettingsTest {
             .forEach { representation ->
                 assertFalse(representation.contains("private-network"))
                 assertFalse(representation.contains("private-password"))
-                assertFalse(representation.contains("proxy-password"))
             }
     }
 

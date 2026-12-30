@@ -44,7 +44,7 @@ internal class HttpConnectProxy(
     private val binding: HotspotInterfaceBinding,
     private val localAddresses: Set<InetAddress>,
     private val outboundNetwork: OutboundNetwork,
-    sessionToken: String,
+    requireGuestApproval: Boolean,
     private val diagnostics: ProxyDiagnostics,
     private val onEvent: (ProxyEvent) -> Unit,
     private val preferredPort: Int = DEFAULT_PROXY_PORT,
@@ -52,7 +52,7 @@ internal class HttpConnectProxy(
     private val requireVerification: Boolean = false,
     plainHttpForwardingEnabled: Boolean = false,
 ) : AutoCloseable {
-    private val access = PeerAccessController(sessionToken)
+    private val access = PeerAccessController(requireGuestApproval)
     private val closed = AtomicBoolean(false)
     private val trafficStopped = AtomicBoolean(false)
     private val activeStreams = AtomicInteger(0)
@@ -116,7 +116,7 @@ internal class HttpConnectProxy(
     fun approvePendingPeer(): Boolean {
         val changed = access.approvePending()
         if (changed) {
-            diagnostics.record("peer_approved")
+            diagnostics.record("guest_approved")
             onEvent(ProxyEvent.AccessChanged)
         }
         return changed
@@ -125,7 +125,7 @@ internal class HttpConnectProxy(
     fun rejectPendingPeer(): Boolean {
         val changed = access.rejectPending()
         if (changed) {
-            diagnostics.record("peer_rejected")
+            diagnostics.record("guest_rejected")
             onEvent(ProxyEvent.AccessChanged)
         }
         return changed
@@ -203,8 +203,22 @@ internal class HttpConnectProxy(
                 closeSocket(client)
                 return
             }
-            if (!binding.containsPeer(client.inetAddress) || !streamPermits.tryAcquire()) {
-                respondUnavailable(client, "A single local peer is allowed and the relay may be full.")
+            if (!binding.stillOwned()) {
+                diagnostics.record("hotspot_interface_lost")
+                closeSocket(client)
+                onEvent(ProxyEvent.HotspotInterfaceLost)
+                close()
+                return
+            }
+            if (!binding.containsPeer(client.inetAddress)) {
+                diagnostics.record("guest_outside_subnet")
+                respondUnavailable(client, "Requests are accepted only from this guest network.")
+                closeSocket(client)
+                continue
+            }
+            if (!streamPermits.tryAcquire()) {
+                diagnostics.record("capacity_rejected")
+                respondUnavailable(client, "The proxy is busy.")
                 closeSocket(client)
                 continue
             }

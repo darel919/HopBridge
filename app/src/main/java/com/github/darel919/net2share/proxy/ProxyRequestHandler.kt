@@ -40,7 +40,7 @@ internal class ProxyRequestHandler(
         var relayFlow: ProxyFlow? = null
         var httpRelayRegistered = false
         var tunnelStarted = false
-        var authenticatedPeer = false
+        var accessAuthorized = false
         try {
             client.soTimeout = HEADER_TIMEOUT_MILLIS
             val clientInput = BufferedInputStream(client.getInputStream())
@@ -64,13 +64,13 @@ internal class ProxyRequestHandler(
                 when (val parsed = PlainHttpRequestParser.parse(headerBytes)) {
                     is PlainHttpParseResult.Rejected -> {
                         diagnostics.record(parsed.category)
-                        respond(client, parsed.status, reason(parsed.status), reasonBody(parsed.status), parsed.status == 407)
+                        respond(client, parsed.status, reason(parsed.status), reasonBody(parsed.status))
                         return
                     }
                     is PlainHttpParseResult.Valid -> {
                         val request = parsed.request
-                        if (!authorizePeer(request.credential)) return
-                        authenticatedPeer = true
+                        if (!authorizePeer()) return
+                        accessAuthorized = true
                         outbound = connectToRequestDestination(request.host, request.port)
                         if (outbound == null) return
                         client.soTimeout = SOCKET_READ_TIMEOUT_MILLIS
@@ -90,7 +90,7 @@ internal class ProxyRequestHandler(
                 when (val parsed = ConnectRequestParser.parse(headerBytes)) {
                     is ConnectParseResult.Rejected -> {
                         diagnostics.record(parsed.category)
-                        respond(client, parsed.status, reason(parsed.status), reasonBody(parsed.status), parsed.status == 407)
+                        respond(client, parsed.status, reason(parsed.status), reasonBody(parsed.status))
                     }
                     is ConnectParseResult.Valid -> {
                         val request = parsed.request
@@ -99,8 +99,8 @@ internal class ProxyRequestHandler(
                             respond(client, 403, "Forbidden", "Only public HTTPS on port 443 is allowed.")
                             return
                         }
-                        if (!authorizePeer(request.credential)) return
-                        authenticatedPeer = true
+                        if (!authorizePeer()) return
+                        accessAuthorized = true
                         outbound = connectToRequestDestination(request.host, request.port)
                         if (outbound == null) return
                         client.soTimeout = SOCKET_READ_TIMEOUT_MILLIS
@@ -135,7 +135,7 @@ internal class ProxyRequestHandler(
                 } else {
                     flow?.let(flowSchedulers::cancel)
                     upstream?.let(releaseOutboundSocket)
-                    if (authenticatedPeer) {
+                    if (accessAuthorized) {
                         access.complete(client.inetAddress)
                         onEvent(ProxyEvent.AccessChanged)
                     }
@@ -145,35 +145,26 @@ internal class ProxyRequestHandler(
         }
     }
 
-    private fun authorizePeer(credential: String?): Boolean = when (access.authorize(client.inetAddress, credential)) {
-        PeerAccessDecision.Denied -> {
-            diagnostics.record("peer_denied")
-            respond(client, 407, "Proxy Authentication Required", "Enter this session's eight-digit proxy PIN.", true)
-            false
+    private fun authorizePeer(): Boolean = when (access.authorize(client.inetAddress)) {
+        PeerAccessDecision.Allowed -> {
+            diagnostics.record("guest_request_allowed")
+            true
         }
         PeerAccessDecision.PendingApproval -> {
             diagnostics.record("approval_required")
             onEvent(ProxyEvent.AccessChanged)
-            respond(client, 503, "Service Unavailable", "Approve this device in net2share, then retry.")
-            false
-        }
-        PeerAccessDecision.RateLimited -> {
-            diagnostics.record("proxy_auth_rate_limited")
-            respond(
-                client,
-                429,
-                "Too Many Requests",
-                "Too many invalid proxy credentials. Wait before trying again.",
-                retryAfterSeconds = PROXY_AUTH_RETRY_AFTER_SECONDS,
-            )
+            respond(client, 503, "Service Unavailable", "Ask the host to approve this guest network address, then retry.")
             false
         }
         PeerAccessDecision.PeerNotAllowed -> {
-            diagnostics.record("peer_not_allowed")
-            respond(client, 403, "Forbidden", "This session is waiting for or serving another local device.")
+            diagnostics.record("guest_not_allowed")
+            respond(client, 403, "Forbidden", "This session is waiting for or serving another guest address.")
             false
         }
-        PeerAccessDecision.Approved -> true
+        PeerAccessDecision.Approved -> {
+            diagnostics.record("guest_approval_used")
+            true
+        }
     }
 
     private fun connectToRequestDestination(host: String, port: Int): Socket? {
@@ -340,8 +331,6 @@ internal class ProxyRequestHandler(
         status: Int,
         phrase: String,
         message: String,
-        authenticate: Boolean = false,
-        retryAfterSeconds: Int? = null,
     ) {
         runCatching {
             val body = message.toByteArray(Charsets.UTF_8)
@@ -350,8 +339,6 @@ internal class ProxyRequestHandler(
                 append("Connection: close\r\n")
                 append("Content-Type: text/plain; charset=utf-8\r\n")
                 append("Content-Length: ").append(body.size).append("\r\n")
-                if (authenticate) append("Proxy-Authenticate: Basic realm=\"net2share\"\r\n")
-                retryAfterSeconds?.let { append("Retry-After: ").append(it).append("\r\n") }
                 append("\r\n")
             }.toByteArray(Charsets.US_ASCII)
             socket.getOutputStream().apply {
@@ -365,13 +352,11 @@ internal class ProxyRequestHandler(
     private fun reason(status: Int): String = when (status) {
         400 -> "Bad Request"
         405 -> "Method Not Allowed"
-        407 -> "Proxy Authentication Required"
         else -> "Bad Request"
     }
 
     private fun reasonBody(status: Int): String = when (status) {
         405 -> "Only HTTP CONNECT is supported."
-        407 -> "Enter this session's eight-digit proxy PIN."
         else -> "The CONNECT request is invalid."
     }
 

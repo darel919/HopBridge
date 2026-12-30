@@ -71,6 +71,7 @@ internal class LocalOnlyHotspotSession(
         verificationEndpoint: String?,
         pacEnabled: Boolean,
         plainHttpForwardingEnabled: Boolean,
+        requireGuestApproval: Boolean,
     ) {
         if (currentSnapshot == HotspotSnapshot.Starting || currentSnapshot is HotspotSnapshot.Active) return
         val sessionId = epoch.advance()
@@ -101,6 +102,7 @@ internal class LocalOnlyHotspotSession(
             verificationEndpoint = verificationEndpoint?.takeIf(String::isNotBlank),
             pacEnabled = pacEnabled,
             plainHttpForwardingEnabled = plainHttpForwardingEnabled,
+            requireGuestApproval = requireGuestApproval,
             initialUplink = startupContext.initialUplink,
             credentials = startupContext.credentials,
             initialWifiNetworks = startupContext.initialWifiNetworks,
@@ -400,6 +402,7 @@ internal class LocalOnlyHotspotSession(
             options.byteLimit,
             options.verificationEndpoint,
             options.pacEnabled,
+            options.requireGuestApproval,
             options.plainHttpForwardingEnabled,
         )
         if (result.isFailure) {
@@ -447,6 +450,7 @@ internal class LocalOnlyHotspotSession(
             byteLimit = options.byteLimit,
             verificationEndpoint = options.verificationEndpoint,
             pacEnabled = options.pacEnabled,
+            requireGuestApproval = options.requireGuestApproval,
             plainHttpForwardingEnabled = options.plainHttpForwardingEnabled,
         )
         val unavailableMessage = setup.unavailableReason?.let { " $it" }.orEmpty()
@@ -586,7 +590,6 @@ internal class LocalOnlyHotspotSession(
                 customCredentialsConfirmed = sessionCustomCredentialsConfirmed,
                 proxyHost = ready.proxyHost,
                 proxyPort = ready.proxyPort,
-                proxyPin = ready.proxyPin,
                 helpUrl = setup.setupUrl.orEmpty(),
                 byteLimit = sessionByteLimit,
                 proxyReady = metrics.trafficEnabled,
@@ -696,6 +699,7 @@ internal class LocalOnlyHotspotSession(
         val verificationEndpoint: String?,
         val pacEnabled: Boolean,
         val plainHttpForwardingEnabled: Boolean,
+        val requireGuestApproval: Boolean,
         val initialUplink: UplinkSelection?,
         val credentials: HotspotCredentials?,
         val initialWifiNetworks: Set<Network>,

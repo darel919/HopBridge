@@ -49,6 +49,7 @@ internal data class ProxyEndpoint(
 }
 
 internal enum class SetupApprovalState {
+    NotRequired,
     AwaitingRequest,
     PendingApproval,
     Approved,
@@ -69,6 +70,7 @@ internal data class SetupSessionSnapshot(
     val proxyTrafficReady: Boolean,
     val approvalState: SetupApprovalState,
     val pacEnabled: Boolean,
+    val requireGuestApproval: Boolean = false,
     val failureKind: SetupFailureKind? = null,
     val plainHttpForwardingEnabled: Boolean = false,
 ) {
@@ -90,10 +92,7 @@ internal data class SetupSessionSnapshot(
         proxyHost = proxyEndpoint.address.hostAddress,
         proxyPort = proxyEndpoint.port.number,
         proxyReady = proxyReady,
-        proxyAuthenticationRequired = true,
-        proxyAuthenticationUsesStandardChallenge = true,
-        proxyAuthenticationUsername = GuestSetupPageModel.PROXY_USERNAME,
-        manualFallbackWhenClientCannotAuthenticate = true,
+        requireGuestApproval = requireGuestApproval,
         language = hints.language,
         suggestedPlatform = hints.suggestedPlatform,
         sourceUrl = GuestSetupPageModel.SOURCE_URL,
@@ -108,6 +107,7 @@ internal data class SetupSessionSnapshot(
         proxyListenerReady = proxyListenerReady,
         proxyTrafficReady = proxyTrafficReady,
         approvalState = approvalState,
+        requireGuestApproval = requireGuestApproval,
         unavailableReason = failureKind?.displayMessage(),
         observations = observations,
         plainHttpForwardingEnabled = plainHttpForwardingEnabled,
@@ -122,16 +122,12 @@ internal data class GuestSetupPageModel(
     val proxyHost: String,
     val proxyPort: Int,
     val proxyReady: Boolean,
-    val proxyAuthenticationRequired: Boolean,
-    val proxyAuthenticationUsesStandardChallenge: Boolean,
-    val proxyAuthenticationUsername: String,
-    val manualFallbackWhenClientCannotAuthenticate: Boolean,
+    val requireGuestApproval: Boolean,
     val language: GuestSetupLanguage,
     val suggestedPlatform: GuestPlatform,
     val sourceUrl: String,
 ) {
     companion object {
-        const val PROXY_USERNAME = "net2share"
         const val SOURCE_URL = "https://github.com/darel919/net2share"
     }
 }
@@ -147,6 +143,7 @@ internal data class SetupServiceStatus(
     val approvalState: SetupApprovalState,
     val unavailableReason: String?,
     val observations: SetupObservationSnapshot,
+    val requireGuestApproval: Boolean = false,
     val plainHttpForwardingEnabled: Boolean = false,
 ) {
     val proxyReady: Boolean

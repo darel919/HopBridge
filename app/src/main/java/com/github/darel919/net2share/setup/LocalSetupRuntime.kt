@@ -11,6 +11,7 @@ internal data class SetupRuntimeInput(
     val proxyTrafficReady: Boolean,
     val approvalState: SetupApprovalState,
     val pacEnabled: Boolean,
+    val requireGuestApproval: Boolean,
     val plainHttpForwardingEnabled: Boolean = false,
 )
 
@@ -48,6 +49,7 @@ internal class LocalSetupRuntime(
             proxyTrafficReady = input.proxyTrafficReady,
             approvalState = input.approvalState,
             pacEnabled = input.pacEnabled,
+            requireGuestApproval = input.requireGuestApproval,
             failureKind = failureKind,
             plainHttpForwardingEnabled = input.plainHttpForwardingEnabled,
         )
@@ -99,6 +101,7 @@ internal class LocalSetupRuntime(
             proxyTrafficReady = input.proxyTrafficReady,
             approvalState = input.approvalState,
             pacEnabled = input.pacEnabled,
+            requireGuestApproval = input.requireGuestApproval,
             plainHttpForwardingEnabled = input.plainHttpForwardingEnabled,
         )
         val nextState = SetupSessionState(initial, SystemClock::elapsedRealtime)
@@ -133,6 +136,7 @@ internal class LocalSetupRuntime(
         approvalState = input.approvalState,
         unavailableReason = failureKind?.displayMessage(),
         observations = SetupObservationSnapshot.empty(input.generation),
+        requireGuestApproval = input.requireGuestApproval,
         plainHttpForwardingEnabled = input.plainHttpForwardingEnabled,
     )
 }

@@ -65,27 +65,27 @@ private data class ClientGuide(
     companion object {
         val Android = ClientGuide(
             "Android",
-            "Join the Wi-Fi network. Open that network’s details, choose Edit, set Proxy to Manual, and enter the host and port. Enter username net2share and the eight-digit proxy PIN if requested.",
+            "Join the Wi-Fi network. Open that network’s details, choose Edit, set Proxy to Manual, and enter the host and port. Leave authentication off and clear any saved proxy username or password.",
             "Open the same network details and set Proxy to None. Check any browser-specific proxy setting too.",
         )
         val Apple = ClientGuide(
             "iPhone and iPad",
-            "Join the network. Open its ⓘ details, choose Configure Proxy, then Manual. Enter the proxy host and port, enable Authentication, and use username net2share with the eight-digit proxy PIN shown on the tablet. The Wi-Fi password is only for joining the network. If Automatic keeps asking for credentials, use this Manual setup.",
+            "Join the network. Open its ⓘ details, choose Configure Proxy, then Manual. Enter the proxy host and port, turn Authentication off, and clear any saved username or password. If Automatic keeps prompting, this Manual setup with authentication off is the recovery path.",
             "Open the network’s Configure Proxy setting and select Off.",
         )
         val Windows = ClientGuide(
             "Windows",
-            "Join the network. In Settings, open Network & internet, then Proxy. Record current values before enabling Manual proxy setup. Enter the host, port and authentication values if supported by the selected client.",
+            "Join the network. In Settings, open Network & internet, then Proxy. Record current values before enabling Manual proxy setup. Enter the host and port; proxy authentication is not used.",
             "In Network & internet → Proxy, turn off Manual proxy setup or restore the values you recorded. The Windows setting may affect multiple apps.",
         )
         val MacLinux = ClientGuide(
             "macOS and Linux",
-            "Join the network. Open the active network service or desktop proxy controls, select a manual HTTP proxy and enter the host, port and authentication values.",
+            "Join the network. Open the active network service or desktop proxy controls, select a manual HTTP proxy and enter the host and port. Leave authentication off and clear saved proxy credentials.",
             "Open the same service’s proxy panel and restore the values you recorded before joining.",
         )
         val ChromeOther = ClientGuide(
             "ChromeOS and other devices",
-            "Join the network, then check whether the device offers editable HTTP proxy settings and authentication. Wi-Fi association alone does not send traffic through net2share.",
+            "Join the network, then check whether the device offers editable HTTP proxy settings. Enter the host and port without authentication. Wi-Fi association alone does not send traffic through net2share.",
             "Restore the earlier proxy setting in network settings. Managed devices may block changes.",
         )
         val entries = listOf(Android, Apple, Windows, MacLinux, ChromeOther)

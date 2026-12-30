@@ -36,12 +36,14 @@ internal fun HotspotHomeScreen(
     keepScreenOn: Boolean,
     idleUplinkLabel: String,
     hotspotSettings: HotspotSettings,
+    requireGuestApproval: Boolean,
     rememberHotspotCredentials: Boolean,
     rememberedHotspotCredentialsUnavailable: Boolean,
     customizationAvailability: HotspotCustomizationAvailability,
     onHotspotSettingsChange: (HotspotSettings) -> Unit,
     onRememberHotspotCredentialsChange: (Boolean) -> Unit,
-    onStart: (HotspotSettings, Long?, String?) -> Unit,
+    onRequireGuestApprovalChange: (Boolean) -> Unit,
+    onStart: (HotspotSettings, Long?, String?, Boolean) -> Unit,
     onStop: () -> Unit,
     onApprove: () -> Unit,
     onReject: () -> Unit,
@@ -94,7 +96,7 @@ internal fun HotspotHomeScreen(
             showEndpointErrorDialog = true
         } else {
             val limit = if (limitEnabled) (limitGigabytes * 1_000_000_000L).toLong() else null
-            onStart(hotspotSettings, limit, endpoint.takeIf { verificationEnabled })
+            onStart(hotspotSettings, limit, endpoint.takeIf { verificationEnabled }, requireGuestApproval)
         }
     }
     HomeSessionLayout(
@@ -121,6 +123,7 @@ internal fun HotspotHomeScreen(
         updateState = updateState,
         notice = notice,
         hotspotSettings = hotspotSettings,
+        requireGuestApproval = requireGuestApproval,
         rememberHotspotCredentials = rememberHotspotCredentials,
         rememberedHotspotCredentialsUnavailable = rememberedHotspotCredentialsUnavailable,
         customizationAvailability = customizationAvailability,
@@ -138,6 +141,7 @@ internal fun HotspotHomeScreen(
         endpointFocusRequester = endpointFocusRequester,
         onHotspotSettingsChange = onHotspotSettingsChange,
         onRememberHotspotCredentialsChange = onRememberHotspotCredentialsChange,
+        onRequireGuestApprovalChange = onRequireGuestApprovalChange,
         onKeepScreenOn = onKeepScreenOn,
         onAdvancedOptionsChange = { showAdvancedOptions = it },
         onLimitEnabled = { limitEnabled = it },

@@ -35,7 +35,7 @@ internal fun ApprovalPanel(approvalAgeMillis: Long?, onApprove: () -> Unit, onRe
             Text("Guest approval", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold)
             val ageSeconds = ((approvalAgeMillis ?: 0L) / 1_000L).coerceAtLeast(0L)
             Text(
-                "Request received ${ageSeconds}s ago. The guest authenticated with this session’s eight-digit proxy PIN. No outbound connection opens until you allow it.",
+                "Request received ${ageSeconds}s ago from a guest network address. net2share cannot verify a device name or MAC address. No outbound connection opens until you allow it.",
                 style = MaterialTheme.typography.bodyMedium,
             )
             BoxWithConstraints(Modifier.fillMaxWidth()) {
@@ -137,8 +137,10 @@ internal fun PausedPanel(snapshot: HotspotSnapshot.Paused) {
             Text(
                 if (snapshot.limitReached) {
                     "The session data limit was reached. Stop this session, then start another to reset the limit."
+                } else if (snapshot.setup.requireGuestApproval) {
+                    "Forwarding stays off until the upstream is validated. Resume checks it again and clears previous guest approvals. New guest requests will wait for approval."
                 } else {
-                    "Forwarding stays off until the upstream is validated. Resume checks it again and creates a fresh proxy PIN and guest approval."
+                    "Forwarding stays off until the upstream is validated. Resume checks it again. Any guest device on the protected network can use the proxy within session limits."
                 },
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,

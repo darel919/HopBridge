@@ -19,7 +19,6 @@ internal sealed interface HotspotSnapshot {
         val customCredentialsConfirmed: Boolean,
         val proxyHost: String,
         val proxyPort: Int,
-        val proxyPin: String,
         val helpUrl: String,
         val byteLimit: Long?,
         val proxyReady: Boolean,

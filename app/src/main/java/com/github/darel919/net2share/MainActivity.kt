@@ -54,6 +54,7 @@ class MainActivity : ComponentActivity() {
     private val keepScreenOn = mutableStateOf(false)
     private val idleUplinkLabel = mutableStateOf("Checking network")
     private val hotspotSettings = mutableStateOf(HotspotSettings())
+    private val requireGuestApproval = mutableStateOf(false)
     private val rememberedCredentialsState = mutableStateOf(RememberedHotspotCredentialsState())
     private var hotspotService: LocalOnlyHotspotService? = null
     private var serviceBound = false
@@ -189,6 +190,7 @@ class MainActivity : ComponentActivity() {
         pendingDiagnosticsExport = savedInstanceState?.getString(STATE_DIAGNOSTICS_EXPORT)
         quickSettingsRequestGate.restore(savedInstanceState)
         updatePreferences = getSharedPreferences("release_updates", Context.MODE_PRIVATE)
+        requireGuestApproval.value = LocalOnlyHotspotService.readRequireGuestApproval(this)
         receiveQuickSettingsToggle(intent)
         updateState.value = UpdateRepository.state(this)
         LocalOnlyHotspotService.prepareNotifications(this)
@@ -201,6 +203,7 @@ class MainActivity : ComponentActivity() {
                     keepScreenOn = keepScreenOn.value,
                     idleUplinkLabel = idleUplinkLabel.value,
                     hotspotSettings = hotspotSettings.value,
+                    requireGuestApproval = requireGuestApproval.value,
                     rememberHotspotCredentials = rememberedCredentialsState.value.enabled,
                     rememberedHotspotCredentialsUnavailable = rememberedCredentialsState.value.unavailable,
                     customizationAvailability = HotspotCustomizationAvailability.current(),
@@ -209,8 +212,9 @@ class MainActivity : ComponentActivity() {
                         hotspotSettings.value = it
                     },
                     onRememberHotspotCredentialsChange = ::setRememberHotspotCredentials,
-                    onStart = { settings, byteLimit, verificationEndpoint ->
-                        requestHotspotStart(settings, byteLimit, verificationEndpoint)
+                    onRequireGuestApprovalChange = ::setRequireGuestApproval,
+                    onStart = { settings, byteLimit, verificationEndpoint, approvalRequired ->
+                        requestHotspotStart(settings, byteLimit, verificationEndpoint, approvalRequired)
                     },
                     onStop = ::requestHotspotStop,
                     onApprove = ::approvePeer,
@@ -293,7 +297,12 @@ class MainActivity : ComponentActivity() {
         super.onDestroy()
     }
 
-    private fun requestHotspotStart(settings: HotspotSettings, byteLimit: Long?, verificationEndpoint: String?) {
+    private fun requestHotspotStart(
+        settings: HotspotSettings,
+        byteLimit: Long?,
+        verificationEndpoint: String?,
+        approvalRequired: Boolean = requireGuestApproval.value,
+    ) {
         if (snapshot.value == HotspotSnapshot.Starting || snapshot.value is HotspotSnapshot.Active) return
         if (rememberedCredentialsState.value.restorePending) {
             notice.value = SetupNotice(
@@ -318,6 +327,7 @@ class MainActivity : ComponentActivity() {
         hotspotSettings.value = settings
         selectedByteLimit = byteLimit
         selectedVerificationEndpoint = verificationEndpoint
+        requireGuestApproval.value = approvalRequired
         if (!hasPreciseLocationPermission()) {
             locationPermissionRequest.launch(
                 arrayOf(
@@ -350,6 +360,7 @@ class MainActivity : ComponentActivity() {
                 allowMetered,
                 selectedByteLimit,
                 selectedVerificationEndpoint,
+                requireGuestApproval.value,
             )
         } catch (failure: SecurityException) {
             UpdateOperationGate.cancelSessionStart(this)
@@ -504,6 +515,18 @@ class MainActivity : ComponentActivity() {
 
     private fun setRememberHotspotCredentials(enabled: Boolean) {
         rememberedCredentialsCoordinator.setEnabled(enabled, hotspotSettings.value, snapshot.value)
+    }
+
+    private fun setRequireGuestApproval(enabled: Boolean) {
+        if (snapshot.value.hasStoppableSession) {
+            notice.value = SetupNotice(
+                title = "Stop sharing to change approval",
+                message = "Require guest approval applies to the next session. Stop the current session before changing this setting.",
+            )
+            return
+        }
+        LocalOnlyHotspotService.saveRequireGuestApproval(this, enabled)
+        requireGuestApproval.value = enabled
     }
 
     private fun isCredentialActivityCurrent(): Boolean = !isFinishing && !isChangingConfigurations && !isDestroyed

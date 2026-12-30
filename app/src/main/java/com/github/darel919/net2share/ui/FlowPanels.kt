@@ -59,7 +59,7 @@ internal fun HomeHeader(
     ) {
         Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
             Text("net2share", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
-            Text("A private connection for one guest", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text("Protected guest Wi-Fi and controlled proxy access", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
         androidx.compose.foundation.layout.Box {
             TextButton(onClick = { menuExpanded = true }) { Text("More") }
@@ -124,19 +124,27 @@ internal fun SessionStatusCard(snapshot: HotspotSnapshot, idleUplinkLabel: Strin
         )
         active?.hasExchangedBytes == true -> StatusCopy(
             "Sharing is live",
-            "One approved device has exchanged data through the explicit HTTPS proxy.",
+            if (active.setup.requireGuestApproval) {
+                "An approved guest has exchanged data through the explicit HTTPS proxy."
+            } else {
+                "Guest devices have exchanged data through the explicit HTTPS proxy."
+            },
             MaterialTheme.colorScheme.primaryContainer,
             MaterialTheme.colorScheme.primary,
         )
         active?.peerApproved == true -> StatusCopy(
-            "Guest approved",
-            "The session is ready for proxy traffic from this device.",
+            "Guest address approved",
+            "The session is ready for proxy traffic from this guest address.",
             MaterialTheme.colorScheme.primaryContainer,
             MaterialTheme.colorScheme.primary,
         )
         active != null -> StatusCopy(
-            "Waiting for a guest",
-            "The protected Wi-Fi network is ready. Scan the guest setup code to continue.",
+            if (active.setup.requireGuestApproval) "Waiting for a guest" else "Ready for guests",
+            if (active.setup.requireGuestApproval) {
+                "The protected Wi-Fi network is ready. Scan the guest setup code; the first proxy request will wait for your approval."
+            } else {
+                "The protected Wi-Fi network is ready. Guests can scan the setup code and use the proxy within session limits."
+            },
             MaterialTheme.colorScheme.primaryContainer,
             MaterialTheme.colorScheme.primary,
         )
@@ -157,7 +165,7 @@ internal fun SessionStatusCard(snapshot: HotspotSnapshot, idleUplinkLabel: Strin
                     Text("SESSION", style = MaterialTheme.typography.labelLarge, color = accent, fontWeight = FontWeight.Bold)
                 }
                 NetworkSignalMark(
-                    connected = active?.peerApproved == true,
+                    connected = active?.peerApproved == true || active?.hasExchangedBytes == true,
                     tint = accent,
                     modifier = Modifier.size(width = 64.dp, height = 54.dp),
                 )
@@ -330,9 +338,9 @@ internal fun HotspotReservationCard(
             }
             Text(
                 if (accessMode == HotspotAccessMode.WifiDirectGroupOwner) {
-                    "Wi-Fi Direct is carrying this guest network. Scan the Wi-Fi QR code to join as an ordinary Wi-Fi device; no app is required. The eight-digit proxy PIN is separate."
+                    "Wi-Fi Direct is carrying this protected guest network. Scan the Wi-Fi QR code to join as an ordinary Wi-Fi device; no app is required."
                 } else {
-                    "These are the credentials Android reserved for this session. The eight-digit proxy PIN is separate."
+                    "These are the protected Wi-Fi credentials Android reserved for this session. Proxy access follows the guest approval setting."
                 },
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
