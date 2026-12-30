@@ -5,7 +5,7 @@ import com.github.darel919.net2share.setup.SetupServiceStatus
 
 internal sealed interface HotspotSnapshot {
     val hasStoppableSession: Boolean
-        get() = this == Starting || this is Active || this is Paused
+        get() = this == Starting || this is Active || this is Paused || (this is Failed && cleanupRequired)
 
     data object Idle : HotspotSnapshot
 
@@ -15,6 +15,7 @@ internal sealed interface HotspotSnapshot {
         val sessionId: Long,
         val ssid: String,
         val passphrase: String,
+        val accessMode: HotspotAccessMode = HotspotAccessMode.LocalHotspot,
         val customCredentialsConfirmed: Boolean,
         val proxyHost: String,
         val proxyPort: Int,
@@ -49,6 +50,7 @@ internal sealed interface HotspotSnapshot {
         val sessionId: Long,
         val ssid: String,
         val passphrase: String,
+        val accessMode: HotspotAccessMode = HotspotAccessMode.LocalHotspot,
         val customCredentialsConfirmed: Boolean,
         val proxyHost: String,
         val proxyPort: Int,
@@ -73,6 +75,7 @@ internal sealed interface HotspotSnapshot {
 
     data class Failed(
         val message: String,
+        val cleanupRequired: Boolean = false,
     ) : HotspotSnapshot
 
     data class Finished(
@@ -81,6 +84,11 @@ internal sealed interface HotspotSnapshot {
         val elapsedMillis: Long,
         val diagnostics: ProxyDiagnosticSnapshot = ProxyDiagnosticSnapshot(emptyMap(), emptyList()),
     ) : HotspotSnapshot
+}
+
+internal enum class HotspotAccessMode {
+    LocalHotspot,
+    WifiDirectGroupOwner,
 }
 
 internal data class ExternalSourceObservation(
@@ -94,6 +102,9 @@ internal sealed interface LocalHotspotEvent {
     data class Ready(
         val ssid: String,
         val passphrase: String,
+        val accessMode: HotspotAccessMode = HotspotAccessMode.LocalHotspot,
+        val binding: HotspotInterfaceBinding? = null,
+        val localAddresses: Set<java.net.InetAddress> = emptySet(),
     ) : LocalHotspotEvent {
         override fun toString(): String = "Ready(<redacted>)"
     }
@@ -101,5 +112,6 @@ internal sealed interface LocalHotspotEvent {
     data class Failed(
         val message: String,
         val retryable: Boolean = false,
+        val fallbackToWifiDirect: Boolean = false,
     ) : LocalHotspotEvent
 }

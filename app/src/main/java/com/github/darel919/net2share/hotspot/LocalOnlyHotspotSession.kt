@@ -12,7 +12,7 @@ import com.github.darel919.net2share.proxy.ProxyEvent
 import java.util.concurrent.ThreadLocalRandom
 
 internal class LocalOnlyHotspotSession(
-    private val adapter: LocalOnlyHotspotAdapter,
+    private val adapter: HotspotAdapter,
     private val wifiManager: WifiManager,
     private val connectivityManager: ConnectivityManager,
     private val callbackHandler: Handler,
@@ -42,19 +42,25 @@ internal class LocalOnlyHotspotSession(
     private var sessionByteLimit: Long? = null
     private var retryAttempt = 0
     private var retryTask: Runnable? = null
+    private val cleanupObserver = SessionCleanupObserver(callbackHandler, adapter::hasOwnedResources)
 
     fun snapshot(): HotspotSnapshot = currentSnapshot
 
     fun hasOwnedHotspotResources(): Boolean = adapter.hasOwnedResources()
 
     fun failBeforeStart(message: String) {
+        cleanupObserver.cancel()
         cancelRetry()
         val sessionId = epoch.advance()
         runtime.close()
         diagnostics.clear()
         val releaseFailure = adapter.stop()
         clearSessionSecrets()
-        publishIfCurrent(sessionId, HotspotSnapshot.Failed(releaseFailure ?: message))
+        publishReleaseOutcome(
+            sessionId,
+            releaseFailure ?: message,
+            HotspotSnapshot.Failed(message),
+        )
     }
 
     fun start(
@@ -69,12 +75,17 @@ internal class LocalOnlyHotspotSession(
         if (currentSnapshot == HotspotSnapshot.Starting || currentSnapshot is HotspotSnapshot.Active) return
         val sessionId = epoch.advance()
         runtime.close()
+        cleanupObserver.cancel()
         cancelRetry()
         val releaseFailure = adapter.stop()
         if (releaseFailure != null) {
             clearSessionSecrets()
             diagnostics.clear()
-            publishIfCurrent(sessionId, HotspotSnapshot.Failed(releaseFailure))
+            publishReleaseOutcome(
+                sessionId,
+                releaseFailure,
+                HotspotSnapshot.Failed("The previous guest network is released. You can try again."),
+            )
             return
         }
         if (prerequisiteMessage != null) {
@@ -93,6 +104,8 @@ internal class LocalOnlyHotspotSession(
             initialUplink = startupContext.initialUplink,
             credentials = startupContext.credentials,
             initialWifiNetworks = startupContext.initialWifiNetworks,
+            accessMode = startupContext.accessMode,
+            customCredentialsRequested = settings.customCredentialsRequested,
         )
         sessionByteLimit = byteLimit
         retryAttempt = 0
@@ -109,7 +122,9 @@ internal class LocalOnlyHotspotSession(
             fail(sessionId, "The existing Wi-Fi connection was lost while the hotspot was starting. The hotspot reservation was released.")
             return
         }
-        val accepted = adapter.start(options.credentials) { event -> onAdapterEvent(sessionId, event) }
+        val accepted = adapter.start(options.accessMode, options.credentials, options.initialWifiNetworks) { event ->
+            onAdapterEvent(sessionId, event)
+        }
         if (!accepted) {
             fail(sessionId, "A previous hotspot reservation is still owned. Stop the session before retrying.")
         }
@@ -129,16 +144,16 @@ internal class LocalOnlyHotspotSession(
                 return null
             }
         }
-        val initialWifiNetworks = captureWifiNetworksForStart(sessionId) ?: return null
+        val wifiStart = captureWifiNetworksForStart(sessionId, settings) ?: return null
         val initialUplink = (UplinkSelector.current(connectivityManager) as? UplinkCheck.Ready)?.selection
         if (initialUplink != null && (initialUplink.metered || initialUplink.costUnknown) && !allowMetered) {
             publishPreflightFailure(sessionId, "This upstream may use metered data or hide its cost. Confirm data sharing before starting.")
             return null
         }
-        return StartupContext(credentials, initialWifiNetworks, initialUplink)
+        return StartupContext(credentials, wifiStart.networks, initialUplink, wifiStart.accessMode)
     }
 
-    private fun captureWifiNetworksForStart(sessionId: Long): Set<Network>? {
+    private fun captureWifiNetworksForStart(sessionId: Long, settings: HotspotSettings): WifiStartOptions? {
         val networks = UplinkSelector.wifiNetworks(connectivityManager)
         val concurrencySupported = runCatching { wifiManager.isStaApConcurrencySupported }.getOrElse {
             publishPreflightFailure(
@@ -147,12 +162,26 @@ internal class LocalOnlyHotspotSession(
             )
             return null
         }
-        val failure = HotspotSettingsValidator.wifiConcurrencyFailure(networks.isNotEmpty(), concurrencySupported)
-        if (failure != null) {
-            publishPreflightFailure(sessionId, failure)
-            return null
+        val accessMode = if (networks.isNotEmpty() && !concurrencySupported) {
+            if (settings.customCredentialsRequested) {
+                publishPreflightFailure(
+                    sessionId,
+                    "Wi-Fi Direct fallback uses a separate guest Wi-Fi name and password. Clear the custom name and password before starting with the current Wi-Fi connection.",
+                )
+                return null
+            }
+            if (!adapter.supportsWifiDirectGroupOwner()) {
+                publishPreflightFailure(
+                    sessionId,
+                    "Android reports that Wi-Fi and hotspot cannot run together, and this device does not expose Wi-Fi Direct. Keep the current Wi-Fi connection and use a device that supports Wi-Fi Direct guest access.",
+                )
+                return null
+            }
+            HotspotAccessMode.WifiDirectGroupOwner
+        } else {
+            HotspotAccessMode.LocalHotspot
         }
-        return networks
+        return WifiStartOptions(networks, accessMode)
     }
 
     fun resume(allowMetered: Boolean) {
@@ -174,7 +203,16 @@ internal class LocalOnlyHotspotSession(
             return
         }
         val currentWifiNetworks = UplinkSelector.wifiNetworks(connectivityManager)
-        if (currentWifiNetworks.isNotEmpty() && !runCatching { wifiManager.isStaApConcurrencySupported }.getOrDefault(false)) {
+        val options = startupOptions?.takeIf { it.sessionId == paused.sessionId }
+        if (options != null && options.initialWifiNetworks.isNotEmpty() &&
+            !currentWifiNetworks.containsAll(options.initialWifiNetworks)
+        ) {
+            fail(currentSessionId, "The Wi-Fi connection used by this session was lost. Resume was canceled; mobile data will not replace it.")
+            return
+        }
+        if (options?.accessMode != HotspotAccessMode.WifiDirectGroupOwner && currentWifiNetworks.isNotEmpty() &&
+            !runCatching { wifiManager.isStaApConcurrencySupported }.getOrDefault(false)
+        ) {
             fail(currentSessionId, "This device does not report Wi-Fi and hotspot concurrency support. The hotspot was released to protect the Wi-Fi connection.")
             return
         }
@@ -184,7 +222,12 @@ internal class LocalOnlyHotspotSession(
         }
         val sessionId = epoch.advance()
         uplink = selection
-        val result = runtime.resume(sessionId, selection, currentWifiNetworks, allowMetered)
+        val result = runtime.resume(
+            sessionId,
+            selection,
+            options?.initialWifiNetworks ?: currentWifiNetworks,
+            allowMetered,
+        )
         if (result.isFailure) {
             fail(sessionId, result.exceptionOrNull()?.message ?: "The proxy could not resume.")
             return
@@ -237,6 +280,7 @@ internal class LocalOnlyHotspotSession(
 
     fun stop() {
         val sessionId = epoch.advance()
+        cleanupObserver.cancel()
         cancelRetry()
         val hadStarted = sessionStartedAt > 0L
         val elapsed = if (hadStarted) elapsedMillis() else 0L
@@ -257,7 +301,7 @@ internal class LocalOnlyHotspotSession(
         } else {
             HotspotSnapshot.Idle
         }
-        publishIfCurrent(sessionId, releaseFailure?.let { HotspotSnapshot.Failed(it) } ?: finished)
+        publishReleaseOutcome(sessionId, releaseFailure, finished)
     }
 
     private fun onAdapterEvent(sessionId: Long, event: LocalHotspotEvent) {
@@ -265,9 +309,45 @@ internal class LocalOnlyHotspotSession(
         when (event) {
             is LocalHotspotEvent.Ready -> startSharing(sessionId, event)
             is LocalHotspotEvent.Failed -> {
-                if (event.retryable) scheduleRetry(sessionId, event.message) else fail(sessionId, event.message)
+                when {
+                    event.fallbackToWifiDirect -> startWifiDirectFallback(sessionId, event.message)
+                    event.retryable -> scheduleRetry(sessionId, event.message)
+                    else -> fail(sessionId, event.message)
+                }
             }
         }
+    }
+
+    private fun startWifiDirectFallback(sessionId: Long, localHotspotFailure: String) {
+        val options = startupOptions?.takeIf { it.sessionId == sessionId } ?: run {
+            fail(sessionId, localHotspotFailure)
+            return
+        }
+        if (options.initialWifiNetworks.isEmpty()) {
+            fail(sessionId, localHotspotFailure)
+            return
+        }
+        if (options.customCredentialsRequested) {
+            fail(
+                sessionId,
+                "Android could not start the local hotspot in the current Wi-Fi mode. Wi-Fi Direct fallback uses a separate guest Wi-Fi name and password; clear the custom name and password before retrying.",
+            )
+            return
+        }
+        if (!adapter.supportsWifiDirectGroupOwner()) {
+            fail(
+                sessionId,
+                "Android could not start a local hotspot while Wi-Fi is connected, and this device does not report Wi-Fi Direct support. Keep the current Wi-Fi connection and use a device that supports Wi-Fi Direct guest access.",
+            )
+            return
+        }
+        startupOptions = options.copy(accessMode = HotspotAccessMode.WifiDirectGroupOwner)
+        val accepted = adapter.start(
+            HotspotAccessMode.WifiDirectGroupOwner,
+            credentials = null,
+            requiredWifiNetworks = options.initialWifiNetworks,
+        ) { event -> onAdapterEvent(sessionId, event) }
+        if (!accepted) fail(sessionId, "A Wi-Fi Direct group is still owned by this session. Stop sharing before retrying.")
     }
 
     private fun startSharing(sessionId: Long, event: LocalHotspotEvent.Ready) {
@@ -285,7 +365,13 @@ internal class LocalOnlyHotspotSession(
             fail(sessionId, "The upstream network changed while Android was starting the hotspot. The hotspot reservation was released; confirm the current network before starting again.")
             return
         }
-        val resolution = HotspotInterfaceResolver.resolve(interfaceBaseline)
+        if (event.accessMode != options.accessMode) {
+            fail(sessionId, "Android started a different guest network mode than requested. The network was released.")
+            return
+        }
+        val resolution = event.binding?.let { binding ->
+            if (binding.stillOwned()) InterfaceResolution.Resolved(binding, event.localAddresses) else InterfaceResolution.Ambiguous
+        } ?: HotspotInterfaceResolver.resolve(interfaceBaseline)
         if (resolution !is InterfaceResolution.Resolved) {
             fail(sessionId, "Android did not expose one distinct local hotspot address. The proxy stayed off.")
             return
@@ -331,13 +417,15 @@ internal class LocalOnlyHotspotSession(
     ): String? {
         if (check is UplinkCheck.Blocked) return check.message
         val selected = (check as UplinkCheck.Ready).selection
-        if (options.initialUplink != null && options.initialUplink.network != selected.network) {
-            return "The upstream changed while Android was starting the hotspot. Confirm the current network before resuming."
-        }
-        if ((selected.metered || selected.costUnknown) && !options.allowMetered) {
-            return "The upstream became metered or its cost became unknown during startup. Confirm data sharing before resuming."
-        }
-        return null
+        return UplinkStartupPolicy.blockReason(
+            UplinkStartupFacts(
+                initialUplinkRecorded = options.initialUplink != null,
+                selectedNetworkChanged = options.initialUplink?.network?.let { it != selected.network } ?: false,
+                metered = selected.metered,
+                costUnknown = selected.costUnknown,
+                allowMetered = options.allowMetered,
+            ),
+        )
     }
 
     private fun startLocalSetupOnly(
@@ -369,6 +457,7 @@ internal class LocalOnlyHotspotSession(
                 sessionId = sessionId,
                 ssid = checkNotNull(sessionSsid),
                 passphrase = checkNotNull(sessionPassphrase),
+                accessMode = options.accessMode,
                 customCredentialsConfirmed = sessionCustomCredentialsConfirmed,
                 proxyHost = currentBinding.hostAddress,
                 proxyPort = DEFAULT_PROXY_PORT,
@@ -436,6 +525,7 @@ internal class LocalOnlyHotspotSession(
                 sessionId = active.sessionId,
                 ssid = active.ssid,
                 passphrase = active.passphrase,
+                accessMode = active.accessMode,
                 customCredentialsConfirmed = active.customCredentialsConfirmed,
                 proxyHost = active.proxyHost,
                 proxyPort = active.proxyPort,
@@ -492,6 +582,7 @@ internal class LocalOnlyHotspotSession(
                 sessionId = existingSessionId,
                 ssid = checkNotNull(sessionSsid),
                 passphrase = checkNotNull(sessionPassphrase),
+                accessMode = startupOptions?.accessMode ?: HotspotAccessMode.LocalHotspot,
                 customCredentialsConfirmed = sessionCustomCredentialsConfirmed,
                 proxyHost = ready.proxyHost,
                 proxyPort = ready.proxyPort,
@@ -521,13 +612,38 @@ internal class LocalOnlyHotspotSession(
 
     private fun fail(sessionId: Long, message: String) {
         if (!epoch.isCurrent(sessionId)) return
+        cleanupObserver.cancel()
         cancelRetry()
         runtime.close()
         diagnostics.clear()
         val releaseFailure = adapter.stop()
         clearSessionSecrets()
-        val finalMessage = releaseFailure ?: message
-        publishIfCurrent(sessionId, HotspotSnapshot.Failed(finalMessage))
+        val finalMessage = releaseFailure?.let { "$message $it" } ?: message
+        publishReleaseOutcome(sessionId, finalMessage, HotspotSnapshot.Failed(message))
+    }
+
+    private fun publishReleaseOutcome(
+        sessionId: Long,
+        pendingMessage: String?,
+        completedSnapshot: HotspotSnapshot,
+    ) {
+        if (!adapter.hasOwnedResources()) {
+            publishIfCurrent(sessionId, pendingMessage?.let { HotspotSnapshot.Failed(it) } ?: completedSnapshot)
+            return
+        }
+        publishIfCurrent(
+            sessionId,
+            HotspotSnapshot.Failed(
+                pendingMessage ?: "Android is still releasing the guest Wi-Fi group. Tap Retry stop to check cleanup.",
+                cleanupRequired = true,
+            ),
+        )
+        cleanupObserver.watch(
+            isCurrent = { epoch.isCurrent(sessionId) },
+            onCleanupComplete = {
+                publishIfCurrent(sessionId, completedSnapshot)
+            },
+        )
     }
 
     private fun clearSessionSecrets() {
@@ -583,12 +699,20 @@ internal class LocalOnlyHotspotSession(
         val initialUplink: UplinkSelection?,
         val credentials: HotspotCredentials?,
         val initialWifiNetworks: Set<Network>,
+        val accessMode: HotspotAccessMode,
+        val customCredentialsRequested: Boolean,
     )
 
     private data class StartupContext(
         val credentials: HotspotCredentials?,
         val initialWifiNetworks: Set<Network>,
         val initialUplink: UplinkSelection?,
+        val accessMode: HotspotAccessMode,
+    )
+
+    private data class WifiStartOptions(
+        val networks: Set<Network>,
+        val accessMode: HotspotAccessMode,
     )
 
     private fun publishIfCurrent(sessionId: Long, snapshot: HotspotSnapshot) {

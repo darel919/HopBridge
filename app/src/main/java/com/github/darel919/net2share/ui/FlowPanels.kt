@@ -38,6 +38,7 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.ui.unit.dp
+import com.github.darel919.net2share.hotspot.HotspotAccessMode
 import com.github.darel919.net2share.hotspot.HotspotCustomizationAvailability
 import com.github.darel919.net2share.hotspot.HotspotSettings
 import com.github.darel919.net2share.hotspot.HotspotSnapshot
@@ -259,6 +260,11 @@ internal fun HotspotSettingsCard(
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
+            Text(
+                "Some devices cannot host guest Wi-Fi while keeping an upstream Wi-Fi connection. If Android reports that limit, net2share can try Wi-Fi Direct when the device and its firmware support it. The session stops if that would drop the current Wi-Fi connection. Wi-Fi Direct uses a separate guest Wi-Fi name and password, so clear a custom name and password before using this fallback.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
             if (!availability.available) {
                 Text(
                     availability.explanation,
@@ -308,7 +314,11 @@ internal fun HotspotSettingsCard(
 }
 
 @Composable
-internal fun HotspotReservationCard(ssid: String, passphrase: String) {
+internal fun HotspotReservationCard(
+    ssid: String,
+    passphrase: String,
+    accessMode: HotspotAccessMode = HotspotAccessMode.LocalHotspot,
+) {
     var revealPassword by remember { mutableStateOf(false) }
     Card(modifier = Modifier.fillMaxWidth()) {
         Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -319,7 +329,11 @@ internal fun HotspotReservationCard(ssid: String, passphrase: String) {
                 Text(if (revealPassword) "Hide Wi-Fi password" else "Show Wi-Fi password")
             }
             Text(
-                "These are the credentials Android reserved for this session. The proxy password is separate.",
+                if (accessMode == HotspotAccessMode.WifiDirectGroupOwner) {
+                    "Wi-Fi Direct is carrying this guest network. Scan the Wi-Fi QR code to join as an ordinary Wi-Fi device; no app is required. The proxy password is separate."
+                } else {
+                    "These are the credentials Android reserved for this session. The proxy password is separate."
+                },
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )

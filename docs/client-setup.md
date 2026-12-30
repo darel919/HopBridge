@@ -10,7 +10,7 @@ Start with automatic proxy configuration on clients that support it. Copy the PA
 
 For a missing or invalid credential, the proxy responds with HTTP 407 and `Proxy-Authenticate: Basic realm="net2share"`. When asked, use username `net2share` and the session password shown on the tablet. Some clients do not answer a Basic challenge while using PAC. If the PAC mode does not show an authentication prompt, try the client’s manual proxy mode. Manual mode still requires Basic challenge support. If the client cannot answer that challenge, it cannot use this proxy. PAC and challenge support have not been verified on the listed client families.
 
-1. Join the SSID shown on the tablet. Stay connected if the client reports no internet.
+1. Join the SSID shown on the tablet. Stay connected if the client reports no internet. Wi-Fi Direct fallback appears as ordinary protected Wi-Fi; scan the Wi-Fi QR code. Guests do not need to install an app.
 2. Scan the setup QR or open the numeric local setup address shown on the tablet.
 3. Select the closest device guide. Platform detection is a hint and can misidentify iPad desktop mode or other ambiguous browsers.
 4. Save the PAC URL where available, then open a fresh HTTPS page. The tablet may ask its owner to approve the first eligible proxy request.

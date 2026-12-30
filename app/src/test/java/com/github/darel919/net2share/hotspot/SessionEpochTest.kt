@@ -14,4 +14,10 @@ class SessionEpochTest {
         assertFalse(epoch.isCurrent(first))
         assertTrue(epoch.isCurrent(second))
     }
+
+    @Test
+    fun cleanupFailureKeepsStopAvailableInsteadOfRetry() {
+        assertTrue(HotspotSnapshot.Failed("Waiting for Android cleanup.", cleanupRequired = true).hasStoppableSession)
+        assertFalse(HotspotSnapshot.Failed("Startup failed.").hasStoppableSession)
+    }
 }

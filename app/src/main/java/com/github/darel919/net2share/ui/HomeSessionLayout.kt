@@ -111,7 +111,6 @@ private fun HomeSessionContent(
                 snapshot is HotspotSnapshot.Finished -> FinishedPanel(snapshot)
                 snapshot is HotspotSnapshot.Failed -> {
                     HotspotSettingsSummary(hotspotSettings, customizationAvailability, onSettings)
-                    FailurePanel()
                 }
                 snapshot is HotspotSnapshot.Idle -> HotspotSettingsSummary(hotspotSettings, customizationAvailability, onSettings)
                 snapshot == HotspotSnapshot.Starting -> Unit
@@ -137,14 +136,14 @@ private fun ActiveSessionContent(
                 SessionMetricsPanel(active)
             }
             Column(Modifier.weight(1.15f), verticalArrangement = Arrangement.spacedBy(18.dp)) {
-                HotspotReservationCard(active.ssid, active.passphrase)
+                HotspotReservationCard(active.ssid, active.passphrase, active.accessMode)
                 SetupAndQrPanel(active, setupAddressChanged, onPacEnabledChange, onPlainHttpForwardingEnabledChange)
             }
         }
     } else {
         Column(verticalArrangement = Arrangement.spacedBy(18.dp)) {
             if (active.approvalPending) ApprovalPanel(active.approvalAgeMillis, onApprove, onReject)
-            HotspotReservationCard(active.ssid, active.passphrase)
+            HotspotReservationCard(active.ssid, active.passphrase, active.accessMode)
             SetupAndQrPanel(active, setupAddressChanged, onPacEnabledChange, onPlainHttpForwardingEnabledChange)
             SessionMetricsPanel(active)
         }
@@ -160,14 +159,14 @@ private fun PausedSessionContent(snapshot: HotspotSnapshot.Paused, wide: Boolean
                 ClientSetupGuide(snapshot.helpUrl)
             }
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(18.dp)) {
-                HotspotReservationCard(snapshot.ssid, snapshot.passphrase)
+                HotspotReservationCard(snapshot.ssid, snapshot.passphrase, snapshot.accessMode)
                 PausedTrafficPanel(snapshot)
             }
         }
     } else {
         Column(verticalArrangement = Arrangement.spacedBy(18.dp)) {
             PausedPanel(snapshot)
-            HotspotReservationCard(snapshot.ssid, snapshot.passphrase)
+            HotspotReservationCard(snapshot.ssid, snapshot.passphrase, snapshot.accessMode)
             PausedTrafficPanel(snapshot)
             ClientSetupGuide(snapshot.helpUrl)
         }

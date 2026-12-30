@@ -13,6 +13,7 @@ import android.content.pm.ServiceInfo
 import android.location.LocationManager
 import android.net.ConnectivityManager
 import android.net.wifi.WifiManager
+import android.net.wifi.p2p.WifiP2pManager
 import android.os.Binder
 import android.os.Handler
 import android.os.IBinder
@@ -32,6 +33,7 @@ class LocalOnlyHotspotService : Service() {
     private val wakeLeaseRenewal = Runnable { renewWakeLease() }
     private lateinit var session: LocalOnlyHotspotSession
     private var foreground = false
+    private var stopRequested = false
     private var wakeLock: PowerManager.WakeLock? = null
     private var wakeLockStartedAtElapsed = 0L
     private var publishedSnapshot: HotspotSnapshot = HotspotSnapshot.Idle
@@ -44,9 +46,14 @@ class LocalOnlyHotspotService : Service() {
         super.onCreate()
         val connectivityManager = checkNotNull(getSystemService(ConnectivityManager::class.java))
         val wifiManager = checkNotNull(getSystemService(WifiManager::class.java))
+        val wifiDirectManager = getSystemService(WifiP2pManager::class.java)
         val callbackExecutor = Executor { command -> mainHandler.post(command) }
-        session = LocalOnlyHotspotSession(
+        val hotspotAdapter = HotspotAdapter(
             LocalOnlyHotspotAdapter(wifiManager, callbackExecutor),
+            WifiDirectGroupOwnerAdapter(this, wifiDirectManager, wifiManager, connectivityManager, mainHandler),
+        )
+        session = LocalOnlyHotspotSession(
+            hotspotAdapter,
             wifiManager,
             connectivityManager,
             mainHandler,
@@ -127,14 +134,10 @@ class LocalOnlyHotspotService : Service() {
 
     fun stopHotspotSession() {
         if (!::session.isInitialized) return
+        stopRequested = true
         session.stop()
         releaseWakeLease()
-        if (session.snapshot() is HotspotSnapshot.Idle || session.snapshot() is HotspotSnapshot.Finished) {
-            setUncleanExit(false)
-            foreground = false
-            stopForeground(STOP_FOREGROUND_REMOVE)
-            stopSelf()
-        }
+        finishStopRequestIfReady()
     }
 
     override fun onDestroy() {
@@ -188,10 +191,10 @@ class LocalOnlyHotspotService : Service() {
 
     private fun prerequisiteFailure(settings: HotspotSettings): String? {
         if (checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) != PackageManager.PERMISSION_GRANTED) {
-            return "Allow precise location permission before starting the local-only hotspot."
+            return "Allow precise location permission before starting a local hotspot or Wi-Fi Direct group."
         }
         if (!checkNotNull(getSystemService(LocationManager::class.java)).isLocationEnabled) {
-            return "Turn on Location in Android settings before starting the local-only hotspot."
+            return "Turn on Location in Android settings before starting a local hotspot or Wi-Fi Direct group."
         }
         if (!packageManager.hasSystemFeature(PackageManager.FEATURE_WIFI)) {
             return "This device does not report Wi-Fi hardware."
@@ -233,6 +236,16 @@ class LocalOnlyHotspotService : Service() {
         if (foreground) {
             checkNotNull(getSystemService(NotificationManager::class.java)).notify(NOTIFICATION_ID, buildNotification(snapshot))
         }
+        finishStopRequestIfReady()
+    }
+
+    private fun finishStopRequestIfReady() {
+        if (!stopRequested || (publishedSnapshot != HotspotSnapshot.Idle && publishedSnapshot !is HotspotSnapshot.Finished)) return
+        stopRequested = false
+        setUncleanExit(false)
+        foreground = false
+        stopForeground(STOP_FOREGROUND_REMOVE)
+        stopSelf()
     }
 
     private fun refreshSession() {

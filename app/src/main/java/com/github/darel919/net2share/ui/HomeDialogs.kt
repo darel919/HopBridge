@@ -153,8 +153,8 @@ private fun SettingsDialog(
                 verticalArrangement = Arrangement.spacedBy(16.dp),
             ) {
                 when {
-                    active != null -> HotspotReservationCard(active.ssid, active.passphrase)
-                    paused != null -> HotspotReservationCard(paused.ssid, paused.passphrase)
+                    active != null -> HotspotReservationCard(active.ssid, active.passphrase, active.accessMode)
+                    paused != null -> HotspotReservationCard(paused.ssid, paused.passphrase, paused.accessMode)
                     else -> HotspotSettingsCard(hotspotSettings, customizationAvailability, onHotspotSettingsChange)
                 }
                 if (customizationAvailability.available || rememberHotspotCredentials || rememberedHotspotCredentialsUnavailable || confirmedCustomSession) {

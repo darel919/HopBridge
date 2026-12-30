@@ -94,9 +94,9 @@ internal class LocalOnlyHotspotAdapter(
             override fun onFailed(reason: Int) {
                 if (requestId == requestGeneration) {
                     requesting = false
-                    val retryable = reason == WifiManager.LocalOnlyHotspotCallback.ERROR_NO_CHANNEL ||
-                        reason == WifiManager.LocalOnlyHotspotCallback.ERROR_GENERIC
-                    onEvent(LocalHotspotEvent.Failed(failureMessage(reason), retryable))
+                    val fallbackToWifiDirect = reason == WifiManager.LocalOnlyHotspotCallback.ERROR_INCOMPATIBLE_MODE
+                    val retryable = reason == WifiManager.LocalOnlyHotspotCallback.ERROR_NO_CHANNEL
+                    onEvent(LocalHotspotEvent.Failed(failureMessage(reason), retryable, fallbackToWifiDirect))
                 }
             }
         }

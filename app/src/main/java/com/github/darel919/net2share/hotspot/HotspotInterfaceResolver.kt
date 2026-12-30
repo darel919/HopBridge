@@ -15,6 +15,7 @@ internal data class HotspotInterfaceBinding(
     val address: Inet4Address,
     val prefixLength: Short,
     val interfaceIndex: Int,
+    val interfaceName: String? = null,
 ) {
     val hostAddress: String
         get() = address.hostAddress ?: ""
@@ -31,8 +32,11 @@ internal data class HotspotInterfaceBinding(
 
     fun stillOwned(): Boolean {
         return runCatching {
-            val networkInterface = NetworkInterface.getByInetAddress(address) ?: return@runCatching false
+            val networkInterface = interfaceName?.let { NetworkInterface.getByName(it) }
+                ?: NetworkInterface.getByInetAddress(address)
+                ?: return@runCatching false
             networkInterface.isUp && networkInterface.index == interfaceIndex &&
+                (interfaceName == null || networkInterface.name == interfaceName) &&
                 networkInterface.interfaceAddresses.any {
                     it.address.address.contentEquals(address.address) && it.networkPrefixLength == prefixLength
                 }
@@ -87,7 +91,12 @@ internal object HotspotInterfaceResolver {
                 ) return@forEach
                 val signature = "${address.hostAddress}/${interfaceAddress.networkPrefixLength}"
                 if (before.interfaces[networkInterface.name]?.contains(signature) == true) return@forEach
-                candidates += HotspotInterfaceBinding(address, interfaceAddress.networkPrefixLength, networkInterface.index)
+                candidates += HotspotInterfaceBinding(
+                    address,
+                    interfaceAddress.networkPrefixLength,
+                    networkInterface.index,
+                    networkInterface.name,
+                )
             }
         }
         val distinctCandidates = candidates.distinctBy { "${it.interfaceIndex}:${it.hostAddress}" }
@@ -98,6 +107,47 @@ internal object HotspotInterfaceResolver {
         }
     }
 
+    fun resolveOwnedGroupOwner(
+        interfaceName: String,
+        ownerAddress: InetAddress?,
+    ): InterfaceResolution {
+        if (interfaceName.isBlank()) return InterfaceResolution.Ambiguous
+        val networkInterface = runCatching { NetworkInterface.getByName(interfaceName) }.getOrNull()
+            ?: return InterfaceResolution.Ambiguous
+        val isUsable = runCatching {
+            networkInterface.name == interfaceName && networkInterface.isUp && !networkInterface.isLoopback &&
+                !networkInterface.isVirtual
+        }.getOrDefault(false)
+        if (!isUsable) return InterfaceResolution.Ambiguous
+        val interfaceAddresses = runCatching { networkInterface.interfaceAddresses }.getOrNull()
+            .orEmpty()
+            .filter { interfaceAddress ->
+                val address = interfaceAddress.address as? Inet4Address
+                address != null && isPrivateIpv4(address) && !address.isAnyLocalAddress &&
+                    !address.isLoopbackAddress && !address.isLinkLocalAddress && !address.isMulticastAddress &&
+                    interfaceAddress.networkPrefixLength.toInt() in 8..30
+            }
+        val reportedOwnerAddress = ownerAddress as? Inet4Address
+        val usableReportedAddress = reportedOwnerAddress?.takeIf(::isPrivateIpv4)
+        val matchingAddresses = if (usableReportedAddress == null) {
+            interfaceAddresses
+        } else {
+            interfaceAddresses.filter { it.address.address.contentEquals(usableReportedAddress.address) }
+        }
+        if (matchingAddresses.size != 1) return InterfaceResolution.Ambiguous
+        val interfaceAddress = matchingAddresses.single()
+        val address = interfaceAddress.address as Inet4Address
+        val localAddresses = allInterfaceAddresses() ?: return InterfaceResolution.Ambiguous
+        if (localAddresses.none { it.address.contentEquals(address.address) }) return InterfaceResolution.Ambiguous
+        val binding = HotspotInterfaceBinding(
+            address = address,
+            prefixLength = interfaceAddress.networkPrefixLength,
+            interfaceIndex = networkInterface.index,
+            interfaceName = networkInterface.name,
+        )
+        return InterfaceResolution.Resolved(binding, localAddresses)
+    }
+
     private fun connectivityAddresses(connectivityManager: ConnectivityManager): Set<InetAddress> {
         val result = linkedSetOf<InetAddress>()
         val networks: Array<Network> = runCatching { connectivityManager.allNetworks }.getOrDefault(emptyArray())
@@ -106,6 +156,18 @@ internal object HotspotInterfaceResolver {
                 ?.forEach { result += it.address }
         }
         return result
+    }
+
+    private fun allInterfaceAddresses(): Set<InetAddress>? {
+        val interfaces = runCatching { NetworkInterface.getNetworkInterfaces() }.getOrNull()
+            ?: return null
+        val addresses = linkedSetOf<InetAddress>()
+        while (interfaces.hasMoreElements()) {
+            runCatching { interfaces.nextElement().interfaceAddresses }
+                .getOrDefault(emptyList())
+                .forEach { addresses += it.address }
+        }
+        return addresses
     }
 
     private fun isPrivateIpv4(address: Inet4Address): Boolean {

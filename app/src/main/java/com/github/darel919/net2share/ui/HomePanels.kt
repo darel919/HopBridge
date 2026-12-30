@@ -49,7 +49,7 @@ internal fun IdleGuidance(
         Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Text("Before starting", style = MaterialTheme.typography.titleMedium)
             Text(
-                "Android needs Location Services and precise location permission to create a local-only hotspot. net2share does not read or store location data. The CPU stays awake during a session; the display can sleep.",
+                "Android requires Location Services and precise location permission for both local hotspot and Wi-Fi Direct setup. net2share does not read or store location data. The CPU stays awake during a session; the display can sleep.",
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
@@ -111,20 +111,6 @@ internal fun isValidVerificationEndpoint(value: String): Boolean {
 }
 
 @Composable
-internal fun FailurePanel() {
-    Card(modifier = Modifier.fillMaxWidth()) {
-        Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text("Try again", style = MaterialTheme.typography.titleMedium)
-            Text(
-                "Check Android permissions and Location Services, then retry. Your Wi-Fi connection was left unchanged.",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-        }
-    }
-}
-
-@Composable
 internal fun ActionBar(
     snapshot: HotspotSnapshot,
     pendingApproval: Boolean,
@@ -165,6 +151,9 @@ internal fun ActionBar(
                 ) {
                     Button(onClick = onResume, modifier = Modifier.weight(1f).heightIn(min = 56.dp)) { Text("Resume sharing") }
                     TextButton(onClick = onStop, modifier = Modifier.weight(1f).heightIn(min = 56.dp)) { Text("Stop session") }
+                }
+                snapshot is HotspotSnapshot.Failed && snapshot.cleanupRequired -> Button(onClick = onStop, modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp)) {
+                    Text("Retry stop")
                 }
                 snapshot is HotspotSnapshot.Failed -> Button(onClick = onStart, modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp)) {
                     Text("Try again")

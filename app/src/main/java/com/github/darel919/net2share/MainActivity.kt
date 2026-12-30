@@ -126,9 +126,9 @@ class MainActivity : ComponentActivity() {
             continueStartAfterPermission()
         } else {
             val message = if (result[Manifest.permission.ACCESS_COARSE_LOCATION] == true) {
-                "Android granted approximate location only. LocalOnlyHotspot requires precise location. Choose precise access in app settings."
+                "Android granted approximate location only. Local hotspot and Wi-Fi Direct setup require precise location permission. Choose precise access in app settings."
             } else {
-                "Precise location permission is required by Android to start LocalOnlyHotspot."
+                "Android requires precise location permission to create a local hotspot or Wi-Fi Direct group."
             }
             notice.value = SetupNotice(
                 title = "Precise location required",
@@ -561,7 +561,7 @@ class MainActivity : ComponentActivity() {
         if (!checkNotNull(getSystemService(LocationManager::class.java)).isLocationEnabled) {
             return SetupNotice(
                 "Turn on Location",
-                "Android requires Location Services before net2share can request a local-only hotspot.",
+                "Android requires Location Services before net2share can create a local hotspot or Wi-Fi Direct group.",
                 SetupNoticeAction.OpenLocationSettings,
             )
         }
