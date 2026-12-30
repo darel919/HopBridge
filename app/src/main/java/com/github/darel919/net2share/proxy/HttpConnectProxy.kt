@@ -224,7 +224,9 @@ internal class HttpConnectProxy(
             }
             sockets += client
             if (!isTrafficAllowed()) {
-                respondUnavailable(client, "The proxy is temporarily unavailable. Wait for the upstream check, then retry.")
+                if (!closed.get() && !trafficStopped.get()) {
+                    respondUnavailable(client, "The proxy is temporarily unavailable. Wait for the upstream check, then retry.")
+                }
                 releaseClient(client)
                 continue
             }
