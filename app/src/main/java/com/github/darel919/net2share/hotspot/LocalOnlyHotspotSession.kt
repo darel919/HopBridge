@@ -84,8 +84,8 @@ internal class LocalOnlyHotspotSession(
             diagnostics.clear()
             publishReleaseOutcome(
                 sessionId,
-                releaseFailure,
-                HotspotSnapshot.Failed("The previous guest network is released. You can try again."),
+                prerequisiteMessage?.let { "$it $releaseFailure" } ?: releaseFailure,
+                HotspotSnapshot.Failed(prerequisiteMessage ?: "The previous guest network is released. You can try again."),
             )
             return
         }

@@ -18,7 +18,11 @@ internal class WifiDirectGroupOwnerAdapter(
     private val connectivityManager: ConnectivityManager,
     private val callbackHandler: Handler,
 ) {
-    private val cleanup = WifiDirectGroupOwnerCleanup(manager, callbackHandler)
+    private val cleanup = WifiDirectGroupOwnerCleanup(
+        manager,
+        callbackHandler,
+        WifiDirectGroupOwnerProofStore(context),
+    )
     private var channel: WifiP2pManager.Channel? = null
     private var channelGeneration = 0L
     private var requestGeneration = 0L
@@ -64,7 +68,10 @@ internal class WifiDirectGroupOwnerAdapter(
                 callbackHandler.post {
                     if (!isCurrent(nextOperation)) return@post
                     if (group != null) {
-                        fail(nextOperation, "A Wi-Fi Direct group is already active. Stop it in Android first; net2share left it unchanged.")
+                        fail(
+                            nextOperation,
+                            "A Wi-Fi Direct group is already active. Disconnect it in Android's Wi-Fi Direct settings, or stop it in the app that started it, then retry. net2share left it unchanged.",
+                        )
                     } else {
                         createGroup(nextOperation, currentChannel)
                     }
@@ -98,13 +105,15 @@ internal class WifiDirectGroupOwnerAdapter(
             fail(current, "Wi-Fi Direct became unavailable before group creation.")
             return
         }
-        cleanup.trackReservation(current.reservation)
+        if (!cleanup.trackReservation(current.reservation)) {
+            fail(current, "Android could not safely record ownership of the reserved Wi-Fi Direct group. Startup was canceled.")
+            return
+        }
         try {
             p2pManager.createGroup(currentChannel, current.reservation.toConfig(), object : WifiP2pManager.ActionListener {
                 override fun onSuccess() {
                     callbackHandler.post {
                         val canceled = !isCurrent(current)
-                        cleanup.trackReservation(current.reservation)
                         cleanup.creationCompleted(current.reservation)
                         if (canceled) {
                             cleanup.stop(currentChannel)
@@ -385,7 +394,7 @@ internal class WifiDirectGroupOwnerAdapter(
 
     private fun createFailure(reason: Int): String = when (reason) {
         WifiP2pManager.P2P_UNSUPPORTED -> "Android reports that Wi-Fi Direct is unsupported on this device. Keep the existing Wi-Fi connection and use another guest-sharing method."
-        WifiP2pManager.BUSY -> "Android is using Wi-Fi Direct for another group. Stop that group and retry; net2share did not remove it."
+        WifiP2pManager.BUSY -> "Android is using Wi-Fi Direct for another group. Disconnect it in Android's Wi-Fi Direct settings, or stop it in the app that started it, then retry; net2share did not remove it."
         else -> "Android could not create a Wi-Fi Direct guest group. Keep the current Wi-Fi connection and retry after checking device Wi-Fi availability."
     }
 
