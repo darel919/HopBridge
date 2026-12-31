@@ -107,7 +107,7 @@ class CapabilityProbeTest {
             CapabilityProbe.verdictFor(unknownMask),
         )
         assertEquals(
-            "UNKNOWN_100000",
+            "UNKNOWN_0x100000",
             CapabilityProbe.capabilityName(1 shl 20),
         )
     }
