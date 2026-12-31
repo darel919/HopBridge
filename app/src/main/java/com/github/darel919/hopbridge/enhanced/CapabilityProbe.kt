@@ -2,6 +2,7 @@ package com.github.darel919.hopbridge.enhanced
 
 object CapabilityProbe {
 
+    const val CONTRACT_VERSION = 2
     const val SHELL_UID = 2000
 
     const val CAP_SHELL_UID: Int = 1 shl 0
@@ -78,6 +79,8 @@ object CapabilityProbe {
     fun missingRequired(mask: Int): Int = REQUIRED_MASK and mask.inv()
 
     fun isReady(mask: Int): Boolean = missingRequired(mask) == 0
+
+    fun isCompatibleContract(version: Int): Boolean = version == CONTRACT_VERSION
 
     fun verdictFor(mask: Int): Verdict {
         val missing = missingRequired(mask)

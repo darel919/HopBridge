@@ -85,7 +85,7 @@ internal class ProxyRequestHandler(
                         relayFlow = flow
                         if (!onHttpRequestStarted(flow, client, outbound)) return
                         httpRelayRegistered = true
-                        tunnelStarted = startPlainHttpRelay(request, outbound, flow)
+                        tunnelStarted = startPlainHttpRelay(request, clientInput, outbound, flow)
                         if (tunnelStarted) {
                             relayFlow = null
                             outbound = null
@@ -250,6 +250,7 @@ internal class ProxyRequestHandler(
 
     private fun startPlainHttpRelay(
         request: PlainHttpForwardRequest,
+        clientInput: BufferedInputStream,
         upstream: Socket,
         flow: ProxyFlow,
     ): Boolean {
@@ -261,6 +262,7 @@ internal class ProxyRequestHandler(
             client = client,
             upstream = upstream,
             method = request.method,
+            webSocketHandshake = request.webSocketHandshake,
             relayExecutor = relayPool,
             flow = flow,
             flowSchedulers = flowSchedulers,
@@ -271,6 +273,37 @@ internal class ProxyRequestHandler(
             onBytes = accountBytes,
             onByteLimit = onByteLimit,
             diagnostics = diagnostics,
+            onWebSocketUpgrade = {
+                val tunnel = ProxyTunnelRelay(
+                    client = client,
+                    clientInput = clientInput,
+                    upstream = upstream,
+                    relayExecutor = relayPool,
+                    flowSchedulers = flowSchedulers,
+                    reserveBytes = reserveBytes,
+                    limitExhausted = limitExhausted,
+                    onBytes = accountBytes,
+                    onByteLimit = onByteLimit,
+                    onComplete = {
+                        onHttpRequestComplete(flow, client, upstream, client.inetAddress, false)
+                    },
+                    onTerminal = { terminal -> diagnostics.record(terminal.diagnosticCategory) },
+                    onUpstreamFailure = { reason ->
+                        if (isTrafficAllowed()) recordFailure("${request.host}:${request.port}", reason)
+                    },
+                )
+                when (tunnel.reserve()) {
+                    ProxyTunnelRelayReservation.REJECTED -> false
+                    ProxyTunnelRelayReservation.RESERVED -> {
+                        if (tunnel.commit()) {
+                            true
+                        } else {
+                            tunnel.abortBeforeCommit()
+                            false
+                        }
+                    }
+                }
+            },
             onComplete = { onHttpRequestComplete(flow, client, upstream, client.inetAddress, false) },
         ).start()
         return true

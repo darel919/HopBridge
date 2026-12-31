@@ -214,7 +214,10 @@ internal class EnhancedSessionCoordinator(
                 override fun onServiceConnected(name: ComponentName?, binder: IBinder?) {
                     val service = binder?.let { IShizukuTetherService.Stub.asInterface(it) }
                     val mask = service?.let { candidate ->
-                        runCatching { candidate.probe() }.getOrNull()
+                        runCatching {
+                            check(CapabilityProbe.isCompatibleContract(candidate.contractVersion()))
+                            candidate.probe()
+                        }.getOrNull()
                     }
                     runCatching { service?.destroy() }
                     runCatching { Shizuku.unbindUserService(args, this, true) }

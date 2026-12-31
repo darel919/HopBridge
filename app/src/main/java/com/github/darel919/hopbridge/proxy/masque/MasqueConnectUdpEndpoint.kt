@@ -18,6 +18,7 @@ internal class MasqueConnectUdpEndpoint(
     private val route: MasqueRoute,
     private val approval: MasqueApprovalGate,
     private val limits: MasqueTrafficLimits,
+    private val sessionQuota: MasqueSessionQuota? = null,
     maxSessions: Int = DEFAULT_MAX_SESSIONS,
 ) : AutoCloseable {
     private val template = requireNotNull(MasqueUriTemplate.parse(uriTemplate))
@@ -55,7 +56,8 @@ internal class MasqueConnectUdpEndpoint(
         try {
             if (connection.useClientMode) return
             connection.soTimeout = HANDSHAKE_TIMEOUT_MILLIS
-            if (!sessionSlots.tryAcquire()) {
+            val acquired = if (sessionQuota == null) sessionSlots.tryAcquire() else sessionQuota.tryAcquire()
+            if (!acquired) {
                 writeError(connection, 503, "Service Unavailable")
                 return
             }
@@ -73,7 +75,9 @@ internal class MasqueConnectUdpEndpoint(
         } catch (failure: RuntimeException) {
             if (tlsEstablished && !connection.isClosed) writeError(connection, 503, "Service Unavailable")
         } finally {
-            if (permitAcquired) sessionSlots.release()
+            if (permitAcquired) {
+                if (sessionQuota == null) sessionSlots.release() else sessionQuota.release()
+            }
             connections -= connection
             runCatching { connection.close() }
         }

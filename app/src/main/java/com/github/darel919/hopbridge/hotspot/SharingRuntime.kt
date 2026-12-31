@@ -15,6 +15,7 @@ import com.github.darel919.hopbridge.proxy.ProxyDiagnosticSnapshot
 import com.github.darel919.hopbridge.proxy.ProxyDiagnostics
 import com.github.darel919.hopbridge.proxy.ProxyEvent
 import com.github.darel919.hopbridge.proxy.ProxySnapshot
+import com.github.darel919.hopbridge.proxy.masque.MasqueServerConfiguration
 import com.github.darel919.hopbridge.setup.LocalSetupRuntime
 import com.github.darel919.hopbridge.setup.SetupApprovalState
 import com.github.darel919.hopbridge.setup.SetupObservationSnapshot
@@ -24,6 +25,7 @@ import com.github.darel919.hopbridge.setup.SetupServiceStatus
 internal data class RuntimeReady(
     val proxyHost: String,
     val proxyPort: Int,
+    val masqueUriTemplate: String? = null,
 )
 
 internal class SharingRuntime(
@@ -51,6 +53,7 @@ internal class SharingRuntime(
     private var pacEnabled = true
     private var plainHttpForwardingEnabled = false
     private var socks5ForwardingEnabled = false
+    private var masqueServerConfiguration: MasqueServerConfiguration? = null
     private var requireGuestApproval = false
     private var verificationEndpoint: String? = null
     @Volatile private var lastExternalAddress: java.net.InetAddress? = null
@@ -73,6 +76,7 @@ internal class SharingRuntime(
         requireGuestApproval: Boolean,
         plainHttpForwardingEnabled: Boolean = false,
         socks5ForwardingEnabled: Boolean = false,
+        masqueServerConfiguration: MasqueServerConfiguration? = null,
     ): Result<RuntimeReady> {
         this.sessionId = sessionId
         this.binding = binding
@@ -83,6 +87,7 @@ internal class SharingRuntime(
         this.requireGuestApproval = requireGuestApproval
         this.plainHttpForwardingEnabled = plainHttpForwardingEnabled
         this.socks5ForwardingEnabled = socks5ForwardingEnabled
+        this.masqueServerConfiguration = masqueServerConfiguration
         bytesToInternetBeforePause = 0L
         bytesFromInternetBeforePause = 0L
         limitReachedBeforePause = false
@@ -101,6 +106,7 @@ internal class SharingRuntime(
         requireGuestApproval: Boolean,
         plainHttpForwardingEnabled: Boolean = false,
         socks5ForwardingEnabled: Boolean = false,
+        masqueServerConfiguration: MasqueServerConfiguration? = null,
     ): SetupServiceStatus {
         sourceMonitor?.close()
         sourceMonitor = null
@@ -117,6 +123,7 @@ internal class SharingRuntime(
         this.requireGuestApproval = requireGuestApproval
         this.plainHttpForwardingEnabled = plainHttpForwardingEnabled
         this.socks5ForwardingEnabled = socks5ForwardingEnabled
+        this.masqueServerConfiguration = masqueServerConfiguration
         lastProxyPort = DEFAULT_PROXY_PORT
         bytesToInternetBeforePause = 0L
         bytesFromInternetBeforePause = 0L
@@ -238,6 +245,7 @@ internal class SharingRuntime(
         verificationEndpoint = null
         pacEnabled = true
         requireGuestApproval = false
+        masqueServerConfiguration = null
         bytesToInternetBeforePause = 0L
         bytesFromInternetBeforePause = 0L
         limitReachedBeforePause = false
@@ -274,6 +282,7 @@ internal class SharingRuntime(
             plainHttpForwardingEnabled = plainHttpForwardingEnabled,
             socks5ForwardingEnabled = socks5ForwardingEnabled,
             socksDatagramRoute = AndroidSocks5DatagramRoute(uplink.network),
+            masqueServerConfiguration = masqueServerConfiguration,
         )
         val port = runCatching { nextProxy.start() }.getOrElse {
             nextProxy.close()
@@ -329,7 +338,13 @@ internal class SharingRuntime(
             }
         }
         updateSetupSnapshot()
-        return Result.success(RuntimeReady(currentBinding.hostAddress, port))
+        return Result.success(
+            RuntimeReady(
+                proxyHost = currentBinding.hostAddress,
+                proxyPort = port,
+                masqueUriTemplate = masqueServerConfiguration?.uriTemplate,
+            ),
+        )
     }
 
     private fun onSourceProbeResult(sessionId: Long, result: Result<ExternalProbeResult>) {

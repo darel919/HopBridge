@@ -54,7 +54,12 @@ internal class MasqueCapsuleSession(
 
     private fun forwardClientDatagram(payload: ByteArray): Boolean {
         if (!isAvailable()) return false
-        val reservation = if (payload.isEmpty()) null else limits.reserve(MasqueDirection.CLIENT_TO_NETWORK, payload.size)
+        val reservation = if (payload.isEmpty()) null else limits.reserve(
+            peerLease.peer,
+            datagram.target,
+            MasqueDirection.CLIENT_TO_NETWORK,
+            payload.size,
+        )
         if (payload.isNotEmpty() && reservation == null) return false
         try {
             if (!isAvailable()) return false
@@ -73,7 +78,12 @@ internal class MasqueCapsuleSession(
             while (isAvailable()) {
                 val payload = datagram.receive() ?: break
                 if (payload.size > MasqueCapsuleCodec.MAX_UDP_PAYLOAD_BYTES) continue
-                val reservation = if (payload.isEmpty()) null else limits.reserve(MasqueDirection.NETWORK_TO_CLIENT, payload.size)
+                val reservation = if (payload.isEmpty()) null else limits.reserve(
+                    peerLease.peer,
+                    datagram.target,
+                    MasqueDirection.NETWORK_TO_CLIENT,
+                    payload.size,
+                )
                 if (payload.isNotEmpty() && reservation == null) break
                 try {
                     if (!isAvailable()) break

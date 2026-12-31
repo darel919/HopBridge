@@ -65,9 +65,19 @@ internal interface MasqueTrafficLimits {
     val generation: MasqueGeneration
     fun isTrafficAllowed(): Boolean
     fun onTrafficStopped(action: () -> Unit): AutoCloseable
-    fun reserve(direction: MasqueDirection, payloadBytes: Int): MasquePayloadReservation?
+    fun reserve(
+        peer: InetAddress,
+        target: MasqueResolvedTarget,
+        direction: MasqueDirection,
+        payloadBytes: Int,
+    ): MasquePayloadReservation?
 }
 
 internal interface MasquePayloadReservation : AutoCloseable {
     fun commit()
+}
+
+internal interface MasqueSessionQuota {
+    fun tryAcquire(): Boolean
+    fun release()
 }

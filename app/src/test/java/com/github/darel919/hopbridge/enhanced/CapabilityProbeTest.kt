@@ -23,6 +23,20 @@ class CapabilityProbeTest {
     )
 
     @Test
+    fun serviceContractMustMatchExactly() {
+        assertTrue(CapabilityProbe.isCompatibleContract(CapabilityProbe.CONTRACT_VERSION))
+        assertFalse(CapabilityProbe.isCompatibleContract(CapabilityProbe.CONTRACT_VERSION - 1))
+        assertFalse(CapabilityProbe.isCompatibleContract(CapabilityProbe.CONTRACT_VERSION + 1))
+    }
+
+    @Test
+    fun serviceContractMustMatchExactly() {
+        assertTrue(CapabilityProbe.isCompatibleContract(CapabilityProbe.CONTRACT_VERSION))
+        assertFalse(CapabilityProbe.isCompatibleContract(CapabilityProbe.CONTRACT_VERSION - 1))
+        assertFalse(CapabilityProbe.isCompatibleContract(CapabilityProbe.CONTRACT_VERSION + 1))
+    }
+
+    @Test
     fun fullMaskIsReady() {
         val mask = CapabilityProbe.maskOf(allCapabilities)
         assertEquals(CapabilityProbe.REQUIRED_MASK, mask)

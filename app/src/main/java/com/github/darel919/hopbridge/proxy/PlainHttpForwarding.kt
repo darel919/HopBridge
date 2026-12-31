@@ -4,6 +4,8 @@ import java.net.IDN
 import java.net.Inet6Address
 import java.net.InetAddress
 import java.nio.charset.StandardCharsets
+import java.security.MessageDigest
+import java.util.Base64
 
 internal sealed interface PlainHttpParseResult {
     data class Valid(val request: PlainHttpForwardRequest) : PlainHttpParseResult
@@ -17,14 +19,26 @@ internal data class PlainHttpForwardRequest(
     val port: Int,
     val target: String,
     val headers: List<Pair<String, String>>,
+    val webSocketHandshake: PlainWebSocketHandshake?,
 ) {
     fun toUpstreamBytes(): ByteArray = buildString {
         append(method).append(' ').append(target).append(" HTTP/1.1\r\n")
         append("Host: ").append(authority).append("\r\n")
         headers.forEach { (name, value) -> append(name).append(": ").append(value).append("\r\n") }
-        append("Connection: close\r\n\r\n")
+        if (webSocketHandshake == null) {
+            append("Connection: close\r\n")
+        } else {
+            append("Connection: Upgrade\r\nUpgrade: websocket\r\n")
+        }
+        append("\r\n")
     }.toByteArray(StandardCharsets.US_ASCII)
 }
+
+internal data class PlainWebSocketHandshake(
+    val expectedAccept: String,
+    val offeredSubprotocols: Set<String>,
+    val offeredExtensions: Boolean,
+)
 
 internal object PlainHttpRequestParser {
     fun isCandidate(headerBlock: ByteArray): Boolean {
@@ -64,6 +78,12 @@ internal object PlainHttpRequestParser {
         val connectionTokens = HashSet<String>()
         val forwardedHeaders = mutableListOf<Pair<String, String>>()
         var hostHeader: ParsedAuthority? = null
+        var upgradeHeader: String? = null
+        var webSocketKey: String? = null
+        var webSocketVersion: String? = null
+        var webSocketProtocol: String? = null
+        var webSocketExtensions: String? = null
+        var originHeader: String? = null
         for (line in lines.drop(1)) {
             if (line.isEmpty() || line.first().isWhitespace()) {
                 return PlainHttpParseResult.Rejected(400, "invalid_header")
@@ -89,14 +109,11 @@ internal object PlainHttpRequestParser {
                 }
                 "transfer-encoding", "trailer", "te" ->
                     return PlainHttpParseResult.Rejected(400, "request_body_not_allowed")
-                "upgrade" -> return PlainHttpParseResult.Rejected(400, "upgrade_not_allowed")
+                "upgrade" -> upgradeHeader = value
                 "expect" -> return PlainHttpParseResult.Rejected(400, "expect_not_allowed")
                 "connection" -> {
                     val tokens = value.split(',').map { it.trim().lowercase() }
-                    if (tokens.any { it.isEmpty() } || "upgrade" in tokens) {
-                        return PlainHttpParseResult.Rejected(400, "upgrade_not_allowed")
-                    }
-                    if (tokens.any { !it.all(::isTokenCharacter) }) {
+                    if (tokens.any { it.isEmpty() || !it.all(::isTokenCharacter) }) {
                         return PlainHttpParseResult.Rejected(400, "invalid_header")
                     }
                     connectionTokens += tokens
@@ -106,6 +123,11 @@ internal object PlainHttpRequestParser {
                         return PlainHttpParseResult.Rejected(400, "upgrade_not_allowed")
                     }
                 }
+                "sec-websocket-key" -> webSocketKey = value
+                "sec-websocket-version" -> webSocketVersion = value
+                "sec-websocket-protocol" -> webSocketProtocol = value
+                "sec-websocket-extensions" -> webSocketExtensions = value
+                "origin" -> originHeader = value
                 else -> if (normalizedName in FORWARDED_HEADERS) forwardedHeaders += normalizedName to value
             }
         }
@@ -114,6 +136,43 @@ internal object PlainHttpRequestParser {
         }
         if (hostHeader != null && (hostHeader.host != target.host || hostHeader.port != target.port)) {
             return PlainHttpParseResult.Rejected(400, "host_mismatch")
+        }
+        val hasWebSocketFields = upgradeHeader != null || webSocketKey != null || webSocketVersion != null ||
+            webSocketProtocol != null || webSocketExtensions != null
+        val webSocketHandshake = if (hasWebSocketFields || "upgrade" in connectionTokens) {
+            if (method != "GET" || requestLine[2] != "HTTP/1.1" ||
+                upgradeHeader?.equals("websocket", ignoreCase = true) != true || "upgrade" !in connectionTokens
+            ) {
+                return PlainHttpParseResult.Rejected(400, "upgrade_not_allowed")
+            }
+            if (connectionTokens.any { it in WEBSOCKET_CONNECTION_PROTECTED_HEADERS }) {
+                return PlainHttpParseResult.Rejected(400, "upgrade_not_allowed")
+            }
+            val key = webSocketKey ?: return PlainHttpParseResult.Rejected(400, "invalid_websocket_handshake")
+            val version = webSocketVersion
+            if (version != "13") {
+                return PlainHttpParseResult.Rejected(400, "invalid_websocket_handshake")
+            }
+            if (webSocketExtensions != null && webSocketExtensions.isBlank()) {
+                return PlainHttpParseResult.Rejected(400, "invalid_websocket_handshake")
+            }
+            val expectedAccept = expectedWebSocketAccept(key)
+                ?: return PlainHttpParseResult.Rejected(400, "invalid_websocket_handshake")
+            val protocols = webSocketProtocol?.let(::parseWebSocketProtocols)
+            if (webSocketProtocol != null && protocols == null) {
+                return PlainHttpParseResult.Rejected(400, "invalid_websocket_handshake")
+            }
+            val handshakeHeaders = buildList {
+                add("sec-websocket-key" to key)
+                add("sec-websocket-version" to version)
+                webSocketProtocol?.let { add("sec-websocket-protocol" to it) }
+                webSocketExtensions?.let { add("sec-websocket-extensions" to it) }
+                originHeader?.let { add("origin" to it) }
+            }
+            forwardedHeaders += handshakeHeaders
+            PlainWebSocketHandshake(expectedAccept, protocols.orEmpty(), webSocketExtensions != null)
+        } else {
+            null
         }
         val safeHeaders = forwardedHeaders.filterNot { (name, _) -> name in connectionTokens }
         return PlainHttpParseResult.Valid(
@@ -124,8 +183,23 @@ internal object PlainHttpRequestParser {
                 port = target.port,
                 target = target.requestTarget,
                 headers = safeHeaders,
+                webSocketHandshake = webSocketHandshake,
             ),
         )
+    }
+
+    private fun expectedWebSocketAccept(key: String): String? {
+        val decodedKey = runCatching { Base64.getDecoder().decode(key) }.getOrNull() ?: return null
+        if (decodedKey.size != 16 || Base64.getEncoder().encodeToString(decodedKey) != key) return null
+        val digest = MessageDigest.getInstance("SHA-1")
+            .digest((key + WEBSOCKET_GUID).toByteArray(StandardCharsets.US_ASCII))
+        return Base64.getEncoder().encodeToString(digest)
+    }
+
+    private fun parseWebSocketProtocols(value: String): Set<String>? {
+        val protocols = value.split(',').map { it.trim() }
+        if (protocols.isEmpty() || protocols.any { it.isEmpty() || !it.all(::isTokenCharacter) }) return null
+        return protocols.toSet().takeIf { it.size == protocols.size }
     }
 
     private fun parseTarget(value: String): ParsedTarget? {
@@ -229,51 +303,12 @@ internal object PlainHttpRequestParser {
         "if-unmodified-since",
         "range",
     )
-}
-
-internal object PlainHttpResponsePolicy {
-    fun accepts(headerBlock: ByteArray): Boolean {
-        if (headerBlock.isEmpty() || headerBlock.size > ConnectRequestParser.MAX_HEADER_BYTES ||
-            headerBlock.any { it < 0 || it == 0.toByte() }
-        ) {
-            return false
-        }
-        val text = String(headerBlock, StandardCharsets.US_ASCII)
-        if (text.any { it.code > 126 } || !text.endsWith("\r\n\r\n")) return false
-        val lines = text.removeSuffix("\r\n\r\n").split("\r\n")
-        val status = lines.firstOrNull()?.split(' ', limit = 3) ?: return false
-        if (status.size < 2 || status[0] !in setOf("HTTP/1.0", "HTTP/1.1") ||
-            status[1].length != 3 || status[1].any { !it.isDigit() }
-        ) {
-            return false
-        }
-        val statusCode = status[1].toIntOrNull() ?: return false
-        if (statusCode !in 200..599) return false
-        val seen = HashSet<String>()
-        var hasContentLength = false
-        var hasTransferEncoding = false
-        for (line in lines.drop(1)) {
-            val separator = line.indexOf(':')
-            if (line.isEmpty() || line.first().isWhitespace() || separator <= 0) return false
-            val name = line.substring(0, separator)
-            if (!name.all { it.isLetterOrDigit() || it in "!#$%&'*+-.^_`|~" }) return false
-            val normalizedName = name.lowercase()
-            val value = line.substring(separator + 1).trim(' ', '\t')
-            if (value.any { it.code < 32 && it != '\t' || it.code == 127 }) return false
-            if (normalizedName in setOf("content-length", "transfer-encoding") && !seen.add(normalizedName)) return false
-            when (normalizedName) {
-                "content-length" -> {
-                    if (value.isEmpty() || value.any { !it.isDigit() }) return false
-                    hasContentLength = true
-                }
-                "transfer-encoding" -> {
-                    if (value.isEmpty()) return false
-                    hasTransferEncoding = true
-                }
-                "upgrade" -> return false
-                "connection" -> if (value.split(',').any { it.trim().equals("upgrade", ignoreCase = true) }) return false
-            }
-        }
-        return !(hasContentLength && hasTransferEncoding)
-    }
+    private val WEBSOCKET_CONNECTION_PROTECTED_HEADERS = setOf(
+        "origin",
+        "sec-websocket-extensions",
+        "sec-websocket-key",
+        "sec-websocket-protocol",
+        "sec-websocket-version",
+    )
+    private const val WEBSOCKET_GUID = "258EAFA5-E914-47DA-95CA-C5AB0DC85B11"
 }

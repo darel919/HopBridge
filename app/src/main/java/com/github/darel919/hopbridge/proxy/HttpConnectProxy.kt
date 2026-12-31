@@ -12,6 +12,12 @@ import com.github.darel919.hopbridge.proxy.socks.Socks5GuestApproval
 import com.github.darel919.hopbridge.proxy.socks.Socks5GuestLease
 import com.github.darel919.hopbridge.proxy.socks.Socks5Listener
 import com.github.darel919.hopbridge.proxy.socks.Socks5TrafficDirection
+import com.github.darel919.hopbridge.proxy.masque.MasqueGeneration
+import com.github.darel919.hopbridge.proxy.masque.MasqueProxyBridge
+import com.github.darel919.hopbridge.proxy.masque.MasqueProxyApprovalGate
+import com.github.darel919.hopbridge.proxy.masque.MasqueProxyByteBudget
+import com.github.darel919.hopbridge.proxy.masque.MasqueProxySessionQuota
+import com.github.darel919.hopbridge.proxy.masque.MasqueServerConfiguration
 import java.io.IOException
 import java.net.InetAddress
 import java.net.InetSocketAddress
@@ -69,6 +75,7 @@ internal class HttpConnectProxy(
     private val onFailedRequest: (peer: String, destination: String, reason: String) -> Unit = { _, _, _ -> },
     socks5ForwardingEnabled: Boolean = false,
     private val socksDatagramRoute: Socks5DatagramRoute? = null,
+    private val masqueServerConfiguration: MasqueServerConfiguration? = null,
 ) : AutoCloseable {
     private val access = PeerAccessController(requireGuestApproval)
     private val closed = AtomicBoolean(false)
@@ -121,11 +128,18 @@ internal class HttpConnectProxy(
         namedThreadFactory("hopbridge-proxy-monitor"),
     )
     @Volatile private var listener: ServerSocket? = null
+    @Volatile private var masqueBridge: MasqueProxyBridge? = null
 
     fun start(): Int {
         check(!closed.get())
         val boundListener = bindListener()
         listener = boundListener
+        try {
+            startMasqueBridge()
+        } catch (failure: Exception) {
+            close()
+            throw failure
+        }
         val boundPort = boundListener.localPort
         Thread(::acceptConnections, "hopbridge-proxy-accept").apply {
             isDaemon = true
@@ -321,7 +335,8 @@ internal class HttpConnectProxy(
 
     fun isListenerReady(): Boolean {
         val current = listener ?: return false
-        return !closed.get() && !trafficStopped.get() && current.isBound && !current.isClosed && binding.stillOwned()
+        return !closed.get() && !trafficStopped.get() && current.isBound && !current.isClosed && binding.stillOwned() &&
+            (masqueServerConfiguration == null || masqueBridge?.isReady() == true)
     }
 
     override fun close() {
@@ -343,10 +358,69 @@ internal class HttpConnectProxy(
     fun stopForwarding() {
         trafficStopped.set(true)
         trafficEnabled.set(false)
+        masqueBridge?.let { bridge ->
+            masqueBridge = null
+            runCatching { bridge.close() }
+        }
         stopSocks5()
         runCatching { listener?.close() }
         flowSchedulers.cancelAll()
         sockets.toList().forEach(::closeSocket)
+    }
+
+    private fun startMasqueBridge() {
+        val configuration = masqueServerConfiguration ?: return
+        val datagramRoute = socksDatagramRoute
+            ?: throw IllegalStateException("The selected MASQUE route is unavailable.")
+        val generation = MasqueGeneration(socksGeneration)
+        val isCurrent = { !closed.get() && !trafficStopped.get() && binding.stillOwned() }
+        val sessionQuota = MasqueProxySessionQuota(streamPermits, activeStreams, ::isTrafficAllowed)
+        val approvalGate = MasqueProxyApprovalGate(
+            generation = generation,
+            binding = binding,
+            access = access,
+            requireGuestApproval = requireGuestApproval,
+            isCurrent = isCurrent,
+            isTrafficAllowed = ::isTrafficAllowed,
+            onApprovalChanged = { onEvent(ProxyEvent.AccessChanged) },
+            onPeerOutsideSubnet = { diagnostics.record("masque_guest_outside_subnet") },
+        )
+        val byteBudget = MasqueProxyByteBudget(
+            byteLimit = byteLimit,
+            remainingBytes = remainingBytes,
+            bytesToInternet = bytesToInternet,
+            bytesFromInternet = bytesFromInternet,
+            isTrafficAllowed = ::isTrafficAllowed,
+            onGuestBytes = onGuestBytes,
+            onByteLimit = ::triggerByteLimit,
+        )
+        val bridge = MasqueProxyBridge(
+            configuration = configuration,
+            bindAddress = binding.address,
+            localAddresses = localAddresses,
+            generation = generation,
+            resolveHost = outboundNetwork::resolve,
+            datagramRoute = datagramRoute,
+            authorizePeer = approvalGate::authorize,
+            sessionQuota = sessionQuota,
+            isProxyCurrent = isCurrent,
+            isProxyTrafficAllowed = ::isTrafficAllowed,
+            reservePayload = byteBudget::reserve,
+            onListenerFailure = {
+                diagnostics.record("masque_listener_error")
+                stopForwarding()
+                onEvent(ProxyEvent.ListenerFailed)
+            },
+        )
+        masqueBridge = bridge
+        try {
+            bridge.start()
+            check(bridge.isReady()) { "The MASQUE listener did not pass its readiness check." }
+        } catch (failure: Exception) {
+            if (masqueBridge === bridge) masqueBridge = null
+            bridge.close()
+            throw failure
+        }
     }
 
     private fun bindListener(): ServerSocket {

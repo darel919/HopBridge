@@ -10,12 +10,14 @@ import java.security.PrivateKey
 import java.security.SecureRandom
 import java.security.Signature
 import java.security.cert.X509Certificate
+import java.security.cert.CertificateException
 import javax.net.ssl.KeyManager
 import javax.net.ssl.KeyManagerFactory
 import javax.net.ssl.SSLContext
 import javax.net.ssl.SSLEngine
 import javax.net.ssl.SSLParameters
 import javax.net.ssl.SSLServerSocket
+import javax.net.ssl.X509TrustManager
 import javax.net.ssl.X509ExtendedKeyManager
 import javax.net.ssl.X509KeyManager
 
@@ -30,6 +32,7 @@ internal class MasqueTlsIdentity private constructor(
         require(backlog > 0)
         val server = sslContext.serverSocketFactory.createServerSocket() as SSLServerSocket
         try {
+            server.reuseAddress = true
             server.bind(java.net.InetSocketAddress(address, port), backlog)
             val protocols = server.supportedProtocols.filter { it == TLS_1_3 || it == TLS_1_2 }
             check(protocols.isNotEmpty())
@@ -78,7 +81,7 @@ internal class MasqueTlsIdentity private constructor(
                 if (manager is X509KeyManager) AliasRestrictedKeyManager(manager, alias) else manager
             }.toTypedArray()
             val context = SSLContext.getInstance("TLS")
-            context.init(selectedManagers, null, SecureRandom())
+            context.init(selectedManagers, arrayOf(RejectingClientCertificateTrustManager), SecureRandom())
             val fingerprint = MessageDigest.getInstance("SHA-256").digest(leaf.encoded)
                 .joinToString("") { byte -> "%02x".format(byte.toInt() and 255) }
             return MasqueTlsIdentity(authority, context, leaf, fingerprint)
@@ -135,6 +138,18 @@ internal class MasqueTlsIdentity private constructor(
         private const val TLS_1_3 = "TLSv1.3"
         private const val TLS_1_2 = "TLSv1.2"
         private const val HTTP_1_1_ALPN = "http/1.1"
+    }
+}
+
+private object RejectingClientCertificateTrustManager : X509TrustManager {
+    override fun getAcceptedIssuers(): Array<X509Certificate> = emptyArray()
+
+    override fun checkClientTrusted(chain: Array<out X509Certificate>?, authType: String?) {
+        throw CertificateException("Client certificates are not accepted.")
+    }
+
+    override fun checkServerTrusted(chain: Array<out X509Certificate>?, authType: String?) {
+        throw CertificateException("Server certificate validation is not used by the MASQUE listener.")
     }
 }
 
