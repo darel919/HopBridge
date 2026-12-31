@@ -13,7 +13,7 @@ import org.junit.Test
 class PacScriptTest {
     @Test
     fun exportsTheRenderedScriptForNodeBehaviorVerificationWhenRequested() {
-        val outputPath = System.getProperty("HopBridge.pacFixture")
+        val outputPath = System.getProperty("hopbridge.pacFixture")
         assumeTrue(!outputPath.isNullOrBlank())
         val output = File(checkNotNull(outputPath))
         output.parentFile?.let { parent -> if (!parent.exists()) check(parent.mkdirs()) }
