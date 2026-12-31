@@ -21,10 +21,13 @@ internal class ProxyTunnelRelay(
     private val onBytes: (toInternet: Boolean, count: Int) -> Unit,
     private val onByteLimit: () -> Unit,
     private val onComplete: () -> Unit,
+    private val onUpstreamFailure: (String) -> Unit,
 ) {
     private val flow = ProxyFlow()
     private val finishedDirections = AtomicInteger(0)
     private val lastActivity = AtomicLong(System.nanoTime())
+    private val requestSent = AtomicBoolean(false)
+    private val responseReceived = AtomicBoolean(false)
     private val closed = AtomicBoolean(false)
 
     fun start() {
@@ -51,13 +54,25 @@ internal class ProxyTunnelRelay(
                     input.read(buffer)
                 } catch (failure: SocketTimeoutException) {
                     if (System.nanoTime() - lastActivity.get() >= IDLE_TIMEOUT_NANOS) {
+                        if (!toInternet && requestSent.get() && !responseReceived.get() && !closed.get()) {
+                            onUpstreamFailure("No upstream response before idle timeout")
+                        }
                         finish()
                         return
                     }
                     continue
+                } catch (failure: IOException) {
+                    if (!toInternet && !closed.get()) onUpstreamFailure("Upstream read failed")
+                    throw failure
                 }
-                if (count < 0) break
+                if (count < 0) {
+                    if (!toInternet && requestSent.get() && !responseReceived.get() && !closed.get()) {
+                        onUpstreamFailure("Upstream closed without a response")
+                    }
+                    break
+                }
                 if (count == 0) continue
+                if (!toInternet) responseReceived.set(true)
                 val allowed = reserveBytes(count)
                 if (allowed == 0) {
                     onByteLimit()
@@ -74,6 +89,7 @@ internal class ProxyTunnelRelay(
                     return
                 }
                 lastActivity.set(System.nanoTime())
+                if (toInternet) requestSent.set(true)
                 onBytes(toInternet, allowed)
                 if (allowed < count || limitExhausted()) {
                     onByteLimit()

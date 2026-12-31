@@ -1,5 +1,8 @@
 package com.github.darel919.net2share.ui
 
+import android.content.ActivityNotFoundException
+import android.content.Intent
+import android.provider.Settings
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -17,6 +20,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
@@ -163,6 +167,7 @@ private fun SettingsDialog(
                     paused != null -> HotspotReservationCard(paused.ssid, paused.passphrase, paused.accessMode)
                     else -> HotspotSettingsCard(hotspotSettings, customizationAvailability, onHotspotSettingsChange)
                 }
+                if (!snapshot.hasStoppableSession) SystemHotspotShortcut()
                 RequireGuestApprovalControl(
                     enabled = requireGuestApproval,
                     sessionRunning = snapshot.hasStoppableSession,
@@ -312,4 +317,26 @@ private fun EndpointErrorDialog(onDismiss: () -> Unit) {
         text = { Text("Use a public HTTPS URL controlled by you or your operator. The app will reject private destinations and does not verify an exit-node policy.") },
         confirmButton = { TextButton(onClick = onDismiss) { Text("Review URL") } },
     )
+}
+
+@Composable
+private fun SystemHotspotShortcut() {
+    val context = LocalContext.current
+    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Text("System hotspot", style = MaterialTheme.typography.titleSmall)
+        Text(
+            "Use Personal hotspot for apps that need direct internet. Wi-Fi sharing depends on your device. Check the guest’s public IP if you need the host VPN.",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        TextButton(onClick = {
+            try {
+                context.startActivity(Intent("android.settings.TETHER_SETTINGS"))
+            } catch (_: ActivityNotFoundException) {
+                context.startActivity(Intent(Settings.ACTION_SETTINGS))
+            }
+        }) {
+            Text("Open hotspot settings")
+        }
+    }
 }

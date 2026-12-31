@@ -116,7 +116,7 @@ internal class ProxyRequestHandler(
                         client.getOutputStream().write(CONNECT_ESTABLISHED)
                         client.getOutputStream().flush()
                         onTunnelStarted()
-                        tunnelStarted = startTunnel(client, clientInput, outbound, request.host, client.inetAddress)
+                        tunnelStarted = startTunnel(client, clientInput, outbound, request.host, destination, client.inetAddress)
                         if (!tunnelStarted) {
                             diagnostics.record("relay_capacity_rejected")
                             recordFailure(destination, "Proxy busy")
@@ -297,13 +297,14 @@ internal class ProxyRequestHandler(
 
     private fun connectToDestination(destinations: List<InetAddress>, port: Int): ConnectionResult {
         val deadline = System.nanoTime() + CONNECT_TIMEOUT_MILLIS * 1_000_000L
-        destinations.forEach { address ->
+        var timedOut = false
+        destinations.forEachIndexed { index, address ->
             if (isClosed()) return ConnectionResult(null, false)
             val remainingNanos = deadline - System.nanoTime()
             if (remainingNanos <= 0L) return ConnectionResult(null, true)
-            val timeoutMillis = ((remainingNanos + 999_999L) / 1_000_000L)
-                .coerceAtMost(CONNECT_TIMEOUT_MILLIS.toLong())
-                .toInt()
+            val remainingMillis = (remainingNanos + 999_999L) / 1_000_000L
+            val attemptsLeft = destinations.size - index
+            val timeoutMillis = ((remainingMillis + attemptsLeft - 1) / attemptsLeft).toInt()
             var pendingSocket: Socket? = null
             try {
                 val socket = outboundNetwork.connect(address, port, timeoutMillis) { created ->
@@ -317,7 +318,7 @@ internal class ProxyRequestHandler(
                 return ConnectionResult(socket, false)
             } catch (failure: SocketTimeoutException) {
                 pendingSocket?.let(releaseOutboundSocket)
-                return ConnectionResult(null, true)
+                timedOut = true
             } catch (failure: IOException) {
                 pendingSocket?.let(releaseOutboundSocket)
             } catch (failure: RuntimeException) {
@@ -325,7 +326,7 @@ internal class ProxyRequestHandler(
                 return ConnectionResult(null, false)
             }
         }
-        return ConnectionResult(null, false)
+        return ConnectionResult(null, timedOut)
     }
 
     private fun startTunnel(
@@ -333,6 +334,7 @@ internal class ProxyRequestHandler(
         clientInput: BufferedInputStream,
         outbound: Socket,
         destination: String,
+        authority: String,
         peerAddress: InetAddress,
     ): Boolean {
         ProxyTunnelRelay(
@@ -346,6 +348,9 @@ internal class ProxyRequestHandler(
             onBytes = byteAccountant(destination),
             onByteLimit = onByteLimit,
             onComplete = { onTunnelComplete(client, outbound, peerAddress) },
+            onUpstreamFailure = { reason ->
+                if (isTrafficAllowed()) recordFailure(authority, reason)
+            },
         ).start()
         return true
     }
