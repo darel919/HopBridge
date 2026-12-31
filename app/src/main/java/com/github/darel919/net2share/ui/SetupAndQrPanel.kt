@@ -38,6 +38,7 @@ internal fun SetupAndQrPanel(
     setupAddressChanged: Boolean,
     onPacEnabledChange: (Boolean) -> Unit,
     onPlainHttpForwardingEnabledChange: (Boolean) -> Unit,
+    onSocks5ForwardingEnabledChange: (Boolean) -> Unit,
 ) {
     val setupUrl = snapshot.setup.setupUrl ?: snapshot.helpUrl.takeIf(String::isNotBlank)
     val observations = snapshot.setup.observations.takeIf { it.generation == snapshot.setup.generation }
@@ -63,6 +64,11 @@ internal fun SetupAndQrPanel(
             PlainHttpForwardingToggle(
                 snapshot.setup.plainHttpForwardingEnabled,
                 onPlainHttpForwardingEnabledChange,
+            )
+            Socks5ForwardingToggle(
+                enabled = snapshot.setup.socks5ForwardingEnabled,
+                endpoint = snapshot.socksPort?.let { port -> "${snapshot.proxyHost}:$port" },
+                onChange = onSocks5ForwardingEnabledChange,
             )
             ManualProxySettings(snapshot, setupUrl, copyText)
             TextButton(onClick = { showObservations = !showObservations }) {
@@ -104,6 +110,29 @@ private fun PlainHttpForwardingToggle(enabled: Boolean, onChange: (Boolean) -> U
                     "GET and HEAD only, to public sites on port 80. Requests and responses travel without TLS and can be read or changed in transit."
                 } else {
                     "Off by default. HTTPS and common public TCP CONNECT ports stay available."
+                },
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+    }
+}
+
+@Composable
+private fun Socks5ForwardingToggle(enabled: Boolean, endpoint: String?, onChange: (Boolean) -> Unit) {
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        Switch(
+            checked = enabled,
+            onCheckedChange = onChange,
+            modifier = Modifier.semantics { contentDescription = "Enable SOCKS5 proxy" },
+        )
+        Column(Modifier.weight(1f)) {
+            Text("SOCKS5 proxy (TCP + UDP)", style = MaterialTheme.typography.titleSmall)
+            Text(
+                when {
+                    !enabled -> "Off by default. For apps with their own SOCKS5 settings, including UDP (QUIC and DNS) traffic."
+                    endpoint != null -> "On at $endpoint, no authentication. Point the app's SOCKS5 settings at this host and port."
+                    else -> "Turning on. The SOCKS5 address appears here once the listener is ready."
                 },
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,

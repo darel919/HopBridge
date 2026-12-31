@@ -77,6 +77,7 @@ internal class LocalOnlyHotspotSession(
         pacEnabled: Boolean,
         plainHttpForwardingEnabled: Boolean,
         requireGuestApproval: Boolean,
+        socks5ForwardingEnabled: Boolean = false,
     ) {
         if (currentSnapshot == HotspotSnapshot.Starting || currentSnapshot is HotspotSnapshot.Active) return
         val sessionId = epoch.advance()
@@ -108,6 +109,7 @@ internal class LocalOnlyHotspotSession(
             verificationEndpoint = verificationEndpoint?.takeIf(String::isNotBlank),
             pacEnabled = pacEnabled,
             plainHttpForwardingEnabled = plainHttpForwardingEnabled,
+            socks5ForwardingEnabled = socks5ForwardingEnabled,
             requireGuestApproval = requireGuestApproval,
             initialUplink = startupContext.initialUplink,
             credentials = startupContext.credentials,
@@ -280,6 +282,18 @@ internal class LocalOnlyHotspotSession(
         }
     }
 
+    fun setSocks5ForwardingEnabled(enabled: Boolean) {
+        runtime.setSocks5ForwardingEnabled(enabled)
+        when (val snapshot = currentSnapshot) {
+            is HotspotSnapshot.Active -> refresh()
+            is HotspotSnapshot.Paused -> publishIfCurrent(
+                epoch.current(),
+                snapshot.copy(setup = runtime.setupStatus()),
+            )
+            else -> Unit
+        }
+    }
+
     fun refresh(sampleBandwidth: Boolean = false) {
         val active = currentSnapshot as? HotspotSnapshot.Active ?: return
         val currentUplink = uplink ?: return
@@ -410,6 +424,7 @@ internal class LocalOnlyHotspotSession(
             options.pacEnabled,
             options.requireGuestApproval,
             options.plainHttpForwardingEnabled,
+            options.socks5ForwardingEnabled,
         )
         if (result.isFailure) {
             fail(sessionId, result.exceptionOrNull()?.message ?: "The local proxy could not start.")
@@ -458,6 +473,7 @@ internal class LocalOnlyHotspotSession(
             pacEnabled = options.pacEnabled,
             requireGuestApproval = options.requireGuestApproval,
             plainHttpForwardingEnabled = options.plainHttpForwardingEnabled,
+            socks5ForwardingEnabled = options.socks5ForwardingEnabled,
         )
         val unavailableMessage = setup.unavailableReason?.let { " $it" }.orEmpty()
         val metrics = checkNotNull(runtime.proxySnapshot())
@@ -643,6 +659,7 @@ internal class LocalOnlyHotspotSession(
                 upstreamCostUnknown = selected.costUnknown,
                 diagnostics = metrics.diagnostics,
                 setup = setup,
+                socksPort = metrics.socksPort,
             ),
         )
     }
@@ -733,6 +750,7 @@ internal class LocalOnlyHotspotSession(
         val verificationEndpoint: String?,
         val pacEnabled: Boolean,
         val plainHttpForwardingEnabled: Boolean,
+        val socks5ForwardingEnabled: Boolean,
         val requireGuestApproval: Boolean,
         val initialUplink: UplinkSelection?,
         val credentials: HotspotCredentials?,

@@ -73,6 +73,7 @@ internal data class SetupSessionSnapshot(
     val requireGuestApproval: Boolean = false,
     val failureKind: SetupFailureKind? = null,
     val plainHttpForwardingEnabled: Boolean = false,
+    val socks5ForwardingEnabled: Boolean = false,
 ) {
     init {
         require(generation > 0L)
@@ -111,6 +112,7 @@ internal data class SetupSessionSnapshot(
         unavailableReason = failureKind?.displayMessage(),
         observations = observations,
         plainHttpForwardingEnabled = plainHttpForwardingEnabled,
+        socks5ForwardingEnabled = socks5ForwardingEnabled,
     )
 }
 
@@ -145,6 +147,7 @@ internal data class SetupServiceStatus(
     val observations: SetupObservationSnapshot,
     val requireGuestApproval: Boolean = false,
     val plainHttpForwardingEnabled: Boolean = false,
+    val socks5ForwardingEnabled: Boolean = false,
 ) {
     val proxyReady: Boolean
         get() = proxyListenerReady && proxyTrafficReady

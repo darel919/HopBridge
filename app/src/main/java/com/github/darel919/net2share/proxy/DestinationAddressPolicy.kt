@@ -70,8 +70,3 @@ internal object DestinationAddressPolicy {
             null
         }
 }
-
-internal interface OutboundNetwork {
-    fun resolve(host: String): List<InetAddress>
-    fun connect(address: InetAddress, port: Int, timeoutMillis: Int, onSocketCreated: (java.net.Socket) -> Boolean): java.net.Socket
-}

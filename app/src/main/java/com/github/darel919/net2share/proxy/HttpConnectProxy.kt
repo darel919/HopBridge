@@ -1,6 +1,17 @@
 package com.github.darel919.net2share.proxy
 
 import com.github.darel919.net2share.hotspot.HotspotInterfaceBinding
+import com.github.darel919.net2share.proxy.datagram.ConfiguredSocks5UdpDestinationPolicy
+import com.github.darel919.net2share.proxy.datagram.Socks5DatagramEngine
+import com.github.darel919.net2share.proxy.datagram.Socks5DatagramRoute
+import com.github.darel919.net2share.proxy.socks.Socks5Address
+import com.github.darel919.net2share.proxy.socks.Socks5ByteBudget
+import com.github.darel919.net2share.proxy.socks.Socks5ByteReservation
+import com.github.darel919.net2share.proxy.socks.Socks5Endpoint
+import com.github.darel919.net2share.proxy.socks.Socks5GuestApproval
+import com.github.darel919.net2share.proxy.socks.Socks5GuestLease
+import com.github.darel919.net2share.proxy.socks.Socks5Listener
+import com.github.darel919.net2share.proxy.socks.Socks5TrafficDirection
 import java.io.IOException
 import java.net.InetAddress
 import java.net.InetSocketAddress
@@ -39,13 +50,15 @@ internal data class ProxySnapshot(
     val trafficEnabled: Boolean,
     val access: PeerAccessState,
     val diagnostics: ProxyDiagnosticSnapshot,
+    val socks5Enabled: Boolean = false,
+    val socksPort: Int? = null,
 )
 
 internal class HttpConnectProxy(
     private val binding: HotspotInterfaceBinding,
     private val localAddresses: Set<InetAddress>,
     private val outboundNetwork: OutboundNetwork,
-    requireGuestApproval: Boolean,
+    private val requireGuestApproval: Boolean,
     private val diagnostics: ProxyDiagnostics,
     private val onEvent: (ProxyEvent) -> Unit,
     private val preferredPort: Int = DEFAULT_PROXY_PORT,
@@ -54,6 +67,8 @@ internal class HttpConnectProxy(
     plainHttpForwardingEnabled: Boolean = false,
     private val onGuestBytes: (peer: String, destination: String, bytes: Int) -> Unit = { _, _, _ -> },
     private val onFailedRequest: (peer: String, destination: String, reason: String) -> Unit = { _, _, _ -> },
+    socks5ForwardingEnabled: Boolean = false,
+    private val socksDatagramRoute: Socks5DatagramRoute? = null,
 ) : AutoCloseable {
     private val access = PeerAccessController(requireGuestApproval)
     private val closed = AtomicBoolean(false)
@@ -66,6 +81,11 @@ internal class HttpConnectProxy(
     private val byteLimitReached = AtomicBoolean(false)
     private val trafficEnabled = AtomicBoolean(!requireVerification)
     private val plainHttpForwardingEnabled = AtomicBoolean(plainHttpForwardingEnabled)
+    private val socks5ForwardingEnabled = AtomicBoolean(socks5ForwardingEnabled)
+    private val socksGeneration = System.nanoTime().coerceAtLeast(1L)
+    private val socksLock = Any()
+    @Volatile private var socksListener: Socks5Listener? = null
+    @Volatile private var socksPort: Int? = null
     private val lastVerificationNanos = AtomicLong(if (requireVerification) System.nanoTime() else 0L)
     private val sockets = ConcurrentHashMap.newKeySet<Socket>()
     private val activePlainHttpRelays = ConcurrentHashMap<ProxyFlow, ActiveHttpRelay>()
@@ -113,6 +133,7 @@ internal class HttpConnectProxy(
         }
         monitor.scheduleWithFixedDelay(::verifyBinding, 5, 5, TimeUnit.SECONDS)
         diagnostics.record("proxy_started")
+        if (socks5ForwardingEnabled.get()) startSocks5()
         return boundPort
     }
 
@@ -146,6 +167,144 @@ internal class HttpConnectProxy(
         }
     }
 
+    fun setSocks5ForwardingEnabled(enabled: Boolean) {
+        socks5ForwardingEnabled.set(enabled)
+        if (enabled) startSocks5() else stopSocks5()
+    }
+
+    private fun startSocks5() {
+        synchronized(socksLock) {
+            if (socksListener != null || closed.get() || trafficStopped.get()) return
+            val route = socksDatagramRoute
+            if (route == null) {
+                diagnostics.record("socks_route_unavailable")
+                return
+            }
+            val engine = Socks5DatagramEngine(
+                bindAddress = binding.address,
+                localAddresses = localAddresses,
+                route = route,
+                destinationPolicy = ConfiguredSocks5UdpDestinationPolicy(
+                    defaultAllowedPorts = SOCKS5_UDP_PORTS,
+                ),
+                byteBudget = socksByteBudget,
+                onByteLimit = ::triggerSocksByteLimit,
+                onDrop = { drop -> diagnostics.record(drop.diagnosticCategory) },
+            )
+            var listener: Socks5Listener? = null
+            try {
+                listener = Socks5Listener(
+                    bindAddress = binding.address,
+                    outboundNetwork = outboundNetwork,
+                    datagramEngine = engine,
+                    guestApproval = socksGuestApproval,
+                    generation = socksGeneration,
+                    isGenerationLive = { generation -> generation == socksGeneration && !closed.get() },
+                    isTrafficAllowed = ::isTrafficAllowed,
+                    localAddresses = localAddresses,
+                    byteBudget = socksByteBudget,
+                    flowSchedulers = flowSchedulers,
+                    relayExecutor = relayPool,
+                    dialExecutor = relayPool,
+                    onByteLimit = ::triggerSocksByteLimit,
+                    onDiagnostic = { category -> diagnostics.record(category) },
+                    onFailure = { peer, destination, reason ->
+                        onFailedRequest(peer.hostAddress ?: "unknown", socksDestination(destination), reason)
+                    },
+                    onTunnelStarted = { _, _ ->
+                        activeStreams.incrementAndGet()
+                        onEvent(ProxyEvent.TunnelStarted)
+                    },
+                    onTunnelTerminal = {
+                        activeStreams.updateAndGet { current -> (current - 1).coerceAtLeast(0) }
+                    },
+                )
+                val bound = checkNotNull(listener).start()
+                socksListener = listener
+                socksPort = bound.port
+                diagnostics.record("socks5_started")
+            } catch (failure: Exception) {
+                runCatching { listener?.close() }
+                runCatching { engine.close() }
+                diagnostics.record("socks5_start_failed")
+            }
+        }
+    }
+
+    private fun triggerSocksByteLimit() {
+        runCatching { monitor.execute { triggerByteLimit() } }
+    }
+
+    private fun stopSocks5() {
+        synchronized(socksLock) {
+            val current = socksListener ?: return
+            socksListener = null
+            socksPort = null
+            runCatching { current.close() }
+        }
+    }
+
+    private val socksGuestApproval = Socks5GuestApproval { peer, _ ->
+        if (!binding.containsPeer(peer)) {
+            diagnostics.record("socks_guest_outside_subnet")
+            null
+        } else when (access.authorize(peer)) {
+            PeerAccessDecision.Allowed, PeerAccessDecision.Approved -> object : Socks5GuestLease {
+                private val leaseClosed = AtomicBoolean(false)
+
+                override fun isValid(): Boolean =
+                    !leaseClosed.get() && !closed.get() &&
+                        (!requireGuestApproval || access.state().peerApproved)
+
+                override fun close() {
+                    if (leaseClosed.compareAndSet(false, true)) access.complete(peer)
+                }
+            }
+            PeerAccessDecision.PendingApproval -> {
+                onEvent(ProxyEvent.AccessChanged)
+                null
+            }
+            PeerAccessDecision.PeerNotAllowed -> null
+        }
+    }
+
+    private val socksByteBudget = object : Socks5ByteBudget {
+        override fun reserve(
+            peerAddress: InetAddress,
+            destination: Socks5Endpoint,
+            direction: Socks5TrafficDirection,
+            payloadBytes: Int,
+        ): Socks5ByteReservation? {
+            if (payloadBytes <= 0) return null
+            if (byteLimit != null && remainingBytes.get() < payloadBytes) return null
+            if (reserveBytes(payloadBytes) < payloadBytes) return null
+            return object : Socks5ByteReservation {
+                private val committed = AtomicBoolean(false)
+
+                override fun commit() {
+                    if (!committed.compareAndSet(false, true)) return
+                    if (direction == Socks5TrafficDirection.TO_INTERNET) {
+                        bytesToInternet.addAndGet(payloadBytes.toLong())
+                    } else {
+                        bytesFromInternet.addAndGet(payloadBytes.toLong())
+                    }
+                    onGuestBytes(
+                        peerAddress.hostAddress ?: "unknown",
+                        socksDestination(destination),
+                        payloadBytes,
+                    )
+                }
+
+                override fun close() = Unit
+            }
+        }
+    }
+
+    private fun socksDestination(endpoint: Socks5Endpoint): String = when (val address = endpoint.address) {
+        is Socks5Address.Ip -> "${address.value.hostAddress}:${endpoint.port}"
+        is Socks5Address.Domain -> "${address.value}:${endpoint.port}"
+    }
+
     fun snapshot(): ProxySnapshot = ProxySnapshot(
         activeStreams = activeStreams.get(),
         bytesToInternet = bytesToInternet.get(),
@@ -154,6 +313,8 @@ internal class HttpConnectProxy(
         trafficEnabled = isTrafficAllowed(),
         access = access.state(),
         diagnostics = diagnostics.snapshot(),
+        socks5Enabled = socks5ForwardingEnabled.get(),
+        socksPort = socksPort,
     )
 
     fun isListenerReady(): Boolean {
@@ -163,6 +324,7 @@ internal class HttpConnectProxy(
 
     override fun close() {
         if (!closed.compareAndSet(false, true)) return
+        stopSocks5()
         diagnostics.record("proxy_stopped")
         stopForwarding()
         monitor.shutdownNow()
@@ -179,6 +341,7 @@ internal class HttpConnectProxy(
     fun stopForwarding() {
         trafficStopped.set(true)
         trafficEnabled.set(false)
+        stopSocks5()
         runCatching { listener?.close() }
         flowSchedulers.cancelAll()
         sockets.toList().forEach(::closeSocket)
@@ -411,5 +574,6 @@ internal class HttpConnectProxy(
     private companion object {
         const val MAX_STREAMS = 128
         const val VERIFICATION_MAX_AGE_NANOS = 60 * 1_000_000_000L
+        val SOCKS5_UDP_PORTS = setOf(53, 443, 3478, 5349)
     }
 }

@@ -20,7 +20,8 @@ net2share starts an Android **LocalOnlyHotspot** (with **Wi-Fi Direct** fallback
 | Supported | Not supported |
 |---|---|
 | TCP `CONNECT` to public ports `443`, `5060`, `8080` (no TLS inspection) | UDP, QUIC, raw IP forwarding |
-| Optional unencrypted `GET`/`HEAD` on port `80` (off by default) | SOCKS, WPAD |
+| Optional unencrypted `GET`/`HEAD` on port `80` (off by default) | WPAD |
+| Optional SOCKS5 proxy with TCP `CONNECT` and UDP ASSOCIATE (off by default) | |
 | Local setup page & PAC script over the guest Wi-Fi | Apps that ignore Wi-Fi proxy settings |
 
 - Leave **Authentication** off on clients and clear any saved proxy username/password.

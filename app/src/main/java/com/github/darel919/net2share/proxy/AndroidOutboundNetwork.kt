@@ -22,7 +22,12 @@ internal class AndroidOutboundNetwork(
             socket.close()
             throw SocketException("The proxy session ended before the connection started.")
         }
-        socket.connect(InetSocketAddress(address, port), timeoutMillis)
+        try {
+            socket.connect(InetSocketAddress(address, port), timeoutMillis)
+        } catch (failure: Exception) {
+            runCatching { socket.close() }
+            throw failure
+        }
         return socket
     }
 }

@@ -6,6 +6,7 @@ import android.os.Handler
 import java.util.UUID
 import com.github.darel919.net2share.proxy.AndroidOutboundNetwork
 import com.github.darel919.net2share.proxy.DEFAULT_PROXY_PORT
+import com.github.darel919.net2share.proxy.datagram.AndroidSocks5DatagramRoute
 import com.github.darel919.net2share.proxy.ExternalProbeResult
 import com.github.darel919.net2share.proxy.ExternalSourceMonitor
 import com.github.darel919.net2share.proxy.HttpConnectProxy
@@ -49,6 +50,7 @@ internal class SharingRuntime(
     private var lastProxyPort: Int? = null
     private var pacEnabled = true
     private var plainHttpForwardingEnabled = false
+    private var socks5ForwardingEnabled = false
     private var requireGuestApproval = false
     private var verificationEndpoint: String? = null
     @Volatile private var lastExternalAddress: java.net.InetAddress? = null
@@ -70,6 +72,7 @@ internal class SharingRuntime(
         pacEnabled: Boolean,
         requireGuestApproval: Boolean,
         plainHttpForwardingEnabled: Boolean = false,
+        socks5ForwardingEnabled: Boolean = false,
     ): Result<RuntimeReady> {
         this.sessionId = sessionId
         this.binding = binding
@@ -79,6 +82,7 @@ internal class SharingRuntime(
         this.pacEnabled = pacEnabled
         this.requireGuestApproval = requireGuestApproval
         this.plainHttpForwardingEnabled = plainHttpForwardingEnabled
+        this.socks5ForwardingEnabled = socks5ForwardingEnabled
         bytesToInternetBeforePause = 0L
         bytesFromInternetBeforePause = 0L
         limitReachedBeforePause = false
@@ -96,6 +100,7 @@ internal class SharingRuntime(
         pacEnabled: Boolean,
         requireGuestApproval: Boolean,
         plainHttpForwardingEnabled: Boolean = false,
+        socks5ForwardingEnabled: Boolean = false,
     ): SetupServiceStatus {
         sourceMonitor?.close()
         sourceMonitor = null
@@ -111,6 +116,7 @@ internal class SharingRuntime(
         this.pacEnabled = pacEnabled
         this.requireGuestApproval = requireGuestApproval
         this.plainHttpForwardingEnabled = plainHttpForwardingEnabled
+        this.socks5ForwardingEnabled = socks5ForwardingEnabled
         lastProxyPort = DEFAULT_PROXY_PORT
         bytesToInternetBeforePause = 0L
         bytesFromInternetBeforePause = 0L
@@ -163,6 +169,12 @@ internal class SharingRuntime(
         updateSetupSnapshot()
     }
 
+    fun setSocks5ForwardingEnabled(enabled: Boolean) {
+        socks5ForwardingEnabled = enabled
+        proxy?.setSocks5ForwardingEnabled(enabled)
+        updateSetupSnapshot()
+    }
+
     fun setupStatus(): SetupServiceStatus {
         val input = setupInput() ?: return SetupServiceStatus(
             generation = sessionId,
@@ -178,6 +190,7 @@ internal class SharingRuntime(
             observations = SetupObservationSnapshot.empty(sessionId),
             requireGuestApproval = requireGuestApproval,
             plainHttpForwardingEnabled = plainHttpForwardingEnabled,
+            socks5ForwardingEnabled = socks5ForwardingEnabled,
         )
         return localSetupRuntime.update(input)
     }
@@ -193,6 +206,7 @@ internal class SharingRuntime(
                 trafficEnabled = false,
                 access = PeerAccessState(false, false),
                 diagnostics = diagnostics.snapshot(),
+                socks5Enabled = socks5ForwardingEnabled,
             )
         } else {
             current.copy(
@@ -258,6 +272,8 @@ internal class SharingRuntime(
             byteLimit = remaining,
             requireVerification = verificationEndpoint != null,
             plainHttpForwardingEnabled = plainHttpForwardingEnabled,
+            socks5ForwardingEnabled = socks5ForwardingEnabled,
+            socksDatagramRoute = AndroidSocks5DatagramRoute(uplink.network),
         )
         val port = runCatching { nextProxy.start() }.getOrElse {
             nextProxy.close()
@@ -370,6 +386,7 @@ internal class SharingRuntime(
             pacEnabled = pacEnabled,
             requireGuestApproval = requireGuestApproval,
             plainHttpForwardingEnabled = plainHttpForwardingEnabled,
+            socks5ForwardingEnabled = socks5ForwardingEnabled,
         )
     }
 

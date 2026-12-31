@@ -32,6 +32,7 @@ internal fun HomeSessionLayout(
     onSource: () -> Unit,
     onPacEnabledChange: (Boolean) -> Unit,
     onPlainHttpForwardingEnabledChange: (Boolean) -> Unit,
+    onSocks5ForwardingEnabledChange: (Boolean) -> Unit,
     onApprove: () -> Unit,
     onReject: () -> Unit,
     setupAddressChanged: Boolean,
@@ -58,6 +59,7 @@ internal fun HomeSessionLayout(
             onSource = onSource,
             onPacEnabledChange = onPacEnabledChange,
             onPlainHttpForwardingEnabledChange = onPlainHttpForwardingEnabledChange,
+            onSocks5ForwardingEnabledChange = onSocks5ForwardingEnabledChange,
             onApprove = onApprove,
             onReject = onReject,
             setupAddressChanged = setupAddressChanged,
@@ -78,6 +80,7 @@ private fun HomeSessionContent(
     onSource: () -> Unit,
     onPacEnabledChange: (Boolean) -> Unit,
     onPlainHttpForwardingEnabledChange: (Boolean) -> Unit,
+    onSocks5ForwardingEnabledChange: (Boolean) -> Unit,
     onApprove: () -> Unit,
     onReject: () -> Unit,
     setupAddressChanged: Boolean,
@@ -104,6 +107,7 @@ private fun HomeSessionContent(
                     setupAddressChanged,
                     onPacEnabledChange,
                     onPlainHttpForwardingEnabledChange,
+                    onSocks5ForwardingEnabledChange,
                     onApprove,
                     onReject,
                 )
@@ -127,6 +131,7 @@ private fun ActiveSessionContent(
     setupAddressChanged: Boolean,
     onPacEnabledChange: (Boolean) -> Unit,
     onPlainHttpForwardingEnabledChange: (Boolean) -> Unit,
+    onSocks5ForwardingEnabledChange: (Boolean) -> Unit,
     onApprove: () -> Unit,
     onReject: () -> Unit,
 ) {
@@ -137,13 +142,13 @@ private fun ActiveSessionContent(
                 SessionMetricsPanel(active)
             }
             Column(Modifier.weight(1.15f), verticalArrangement = Arrangement.spacedBy(18.dp)) {
-                SetupAndQrPanel(active, setupAddressChanged, onPacEnabledChange, onPlainHttpForwardingEnabledChange)
+                SetupAndQrPanel(active, setupAddressChanged, onPacEnabledChange, onPlainHttpForwardingEnabledChange, onSocks5ForwardingEnabledChange)
             }
         }
     } else {
         Column(verticalArrangement = Arrangement.spacedBy(18.dp)) {
             if (active.approvalPending) ApprovalPanel(active.approvalAgeMillis, onApprove, onReject)
-            SetupAndQrPanel(active, setupAddressChanged, onPacEnabledChange, onPlainHttpForwardingEnabledChange)
+            SetupAndQrPanel(active, setupAddressChanged, onPacEnabledChange, onPlainHttpForwardingEnabledChange, onSocks5ForwardingEnabledChange)
             SessionMetricsPanel(active)
         }
     }

@@ -13,6 +13,7 @@ internal data class SetupRuntimeInput(
     val pacEnabled: Boolean,
     val requireGuestApproval: Boolean,
     val plainHttpForwardingEnabled: Boolean = false,
+    val socks5ForwardingEnabled: Boolean = false,
 )
 
 internal class LocalSetupRuntime(
@@ -52,6 +53,7 @@ internal class LocalSetupRuntime(
             requireGuestApproval = input.requireGuestApproval,
             failureKind = failureKind,
             plainHttpForwardingEnabled = input.plainHttpForwardingEnabled,
+            socks5ForwardingEnabled = input.socks5ForwardingEnabled,
         )
         currentState.update(next)
         return next.serviceStatus(currentState.observations())
@@ -103,6 +105,7 @@ internal class LocalSetupRuntime(
             pacEnabled = input.pacEnabled,
             requireGuestApproval = input.requireGuestApproval,
             plainHttpForwardingEnabled = input.plainHttpForwardingEnabled,
+            socks5ForwardingEnabled = input.socks5ForwardingEnabled,
         )
         val nextState = SetupSessionState(initial, SystemClock::elapsedRealtime)
         val healthy = runCatching {
@@ -138,5 +141,6 @@ internal class LocalSetupRuntime(
         observations = SetupObservationSnapshot.empty(input.generation),
         requireGuestApproval = input.requireGuestApproval,
         plainHttpForwardingEnabled = input.plainHttpForwardingEnabled,
+        socks5ForwardingEnabled = input.socks5ForwardingEnabled,
     )
 }

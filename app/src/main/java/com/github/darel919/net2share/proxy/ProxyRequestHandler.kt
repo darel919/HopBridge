@@ -5,10 +5,7 @@ import java.io.IOException
 import java.net.InetAddress
 import java.net.Socket
 import java.net.SocketTimeoutException
-import java.util.concurrent.Future
 import java.util.concurrent.ThreadPoolExecutor
-import java.util.concurrent.TimeUnit
-import java.util.concurrent.atomic.AtomicInteger
 
 internal class ProxyRequestHandler(
     private val client: Socket,
@@ -38,12 +35,15 @@ internal class ProxyRequestHandler(
     private val onHttpRequestComplete: (ProxyFlow, Socket, Socket, InetAddress, Boolean) -> Unit,
 ) {
     private val guestAddress = client.inetAddress?.hostAddress.orEmpty()
+    private val vettedDestinations = VettedDestinationResolver(outboundNetwork, dnsPool, localAddresses)
+    private val addressDialer = StaggeredAddressDialer(outboundNetwork, relayPool)
 
     fun handle() {
         var outbound: Socket? = null
         var relayFlow: ProxyFlow? = null
         var httpRelayRegistered = false
         var tunnelStarted = false
+        var responseStarted = false
         var accessAuthorized = false
         try {
             client.soTimeout = HEADER_TIMEOUT_MILLIS
@@ -113,27 +113,58 @@ internal class ProxyRequestHandler(
                         if (outbound == null) return
                         client.soTimeout = SOCKET_READ_TIMEOUT_MILLIS
                         outbound.soTimeout = SOCKET_READ_TIMEOUT_MILLIS
-                        client.getOutputStream().write(CONNECT_ESTABLISHED)
-                        client.getOutputStream().flush()
-                        onTunnelStarted()
-                        tunnelStarted = startTunnel(client, clientInput, outbound, request.host, destination, client.inetAddress)
-                        if (!tunnelStarted) {
+                        val relay = createTunnelRelay(
+                            client,
+                            clientInput,
+                            outbound,
+                            request.host,
+                            destination,
+                            client.inetAddress,
+                        )
+                        if (relay.reserve() == ProxyTunnelRelayReservation.REJECTED) {
                             diagnostics.record("relay_capacity_rejected")
                             recordFailure(destination, "Proxy busy")
                             respond(client, 503, "Service Unavailable", "The proxy is busy.")
+                            return
                         }
-                        outbound = null
+                        try {
+                            responseStarted = true
+                            client.getOutputStream().apply {
+                                write(CONNECT_ESTABLISHED)
+                                flush()
+                            }
+                        } catch (failure: IOException) {
+                            relay.abortBeforeCommit()
+                            throw failure
+                        } catch (failure: RuntimeException) {
+                            relay.abortBeforeCommit()
+                            throw failure
+                        }
+                        runCatching { onTunnelStarted() }
+                            .onFailure { diagnostics.record("tunnel_start_callback_failed") }
+                        if (relay.commit()) {
+                            tunnelStarted = true
+                            outbound = null
+                        } else {
+                            relay.abortBeforeCommit()
+                            diagnostics.record("relay_start_failed_after_commit")
+                            recordFailure(destination, "Proxy busy")
+                            val upstream = outbound
+                            tunnelStarted = true
+                            outbound = null
+                            if (upstream != null) onTunnelComplete(client, upstream, client.inetAddress)
+                        }
                     }
                 }
             }
         } catch (failure: SocketTimeoutException) {
             diagnostics.record("request_timeout")
-            respond(client, 504, "Gateway Timeout", "The request timed out.")
+            if (!responseStarted) respond(client, 504, "Gateway Timeout", "The request timed out.")
         } catch (failure: IOException) {
             if (!isClosed()) diagnostics.record("connection_failure")
         } catch (failure: RuntimeException) {
             diagnostics.record("request_failure")
-            respond(client, 502, "Bad Gateway", "The proxy could not complete the request.")
+            if (!responseStarted) respond(client, 502, "Bad Gateway", "The proxy could not complete the request.")
         } finally {
             if (!tunnelStarted) {
                 val flow = relayFlow
@@ -195,7 +226,7 @@ internal class ProxyRequestHandler(
         return null
     }
 
-    private fun resolveAllowedDestinations(host: String, port: Int): List<InetAddress>? = when (val resolution = resolveDestinations(host)) {
+    private fun resolveAllowedDestinations(host: String, port: Int): List<InetAddress>? = when (val resolution = vettedDestinations.resolve(host)) {
         is DestinationResolution.Allowed -> resolution.addresses
         DestinationResolution.Blocked -> {
             diagnostics.record("destination_denied")
@@ -274,86 +305,39 @@ internal class ProxyRequestHandler(
         return true
     }
 
-    private fun resolveDestinations(host: String): DestinationResolution {
-        val lookup: Future<List<InetAddress>> = runCatching {
-            dnsPool.submit<List<InetAddress>> { outboundNetwork.resolve(host) }
-        }.getOrElse { return DestinationResolution.Failed }
-        val resolved = try {
-            lookup.get(DNS_TIMEOUT_MILLIS.toLong(), TimeUnit.MILLISECONDS)
-        } catch (failure: java.util.concurrent.TimeoutException) {
-            lookup.cancel(true)
-            dnsPool.purge()
-            return DestinationResolution.TimedOut
-        } catch (failure: Exception) {
-            return DestinationResolution.Failed
-        }
-        if (resolved.isEmpty() || resolved.size > MAX_DNS_ADDRESSES ||
-            resolved.any { !DestinationAddressPolicy.accepts(it, localAddresses) }
-        ) {
-            return DestinationResolution.Blocked
-        }
-        return DestinationResolution.Allowed(resolved.distinctBy { it.address.toList() })
-    }
+    private fun connectToDestination(destinations: List<InetAddress>, port: Int): AddressDialResult =
+        addressDialer.connect(
+            candidates = destinations,
+            port = port,
+            timeoutMillis = CONNECT_TIMEOUT_MILLIS,
+            isCancelled = { isClosed() || !isTrafficAllowed() },
+            registerSocket = registerSocket,
+            releaseSocket = releaseOutboundSocket,
+        )
 
-    private fun connectToDestination(destinations: List<InetAddress>, port: Int): ConnectionResult {
-        val deadline = System.nanoTime() + CONNECT_TIMEOUT_MILLIS * 1_000_000L
-        var timedOut = false
-        destinations.forEachIndexed { index, address ->
-            if (isClosed()) return ConnectionResult(null, false)
-            val remainingNanos = deadline - System.nanoTime()
-            if (remainingNanos <= 0L) return ConnectionResult(null, true)
-            val remainingMillis = (remainingNanos + 999_999L) / 1_000_000L
-            val attemptsLeft = destinations.size - index
-            val timeoutMillis = ((remainingMillis + attemptsLeft - 1) / attemptsLeft).toInt()
-            var pendingSocket: Socket? = null
-            try {
-                val socket = outboundNetwork.connect(address, port, timeoutMillis) { created ->
-                    pendingSocket = created
-                    registerSocket(created)
-                }
-                if (isClosed()) {
-                    pendingSocket?.let(releaseOutboundSocket)
-                    return ConnectionResult(null, false)
-                }
-                return ConnectionResult(socket, false)
-            } catch (failure: SocketTimeoutException) {
-                pendingSocket?.let(releaseOutboundSocket)
-                timedOut = true
-            } catch (failure: IOException) {
-                pendingSocket?.let(releaseOutboundSocket)
-            } catch (failure: RuntimeException) {
-                pendingSocket?.let(releaseOutboundSocket)
-                return ConnectionResult(null, false)
-            }
-        }
-        return ConnectionResult(null, timedOut)
-    }
-
-    private fun startTunnel(
+    private fun createTunnelRelay(
         client: Socket,
         clientInput: BufferedInputStream,
         outbound: Socket,
         destination: String,
         authority: String,
         peerAddress: InetAddress,
-    ): Boolean {
-        ProxyTunnelRelay(
-            client = client,
-            clientInput = clientInput,
-            upstream = outbound,
-            relayExecutor = relayPool,
-            flowSchedulers = flowSchedulers,
-            reserveBytes = reserveBytes,
-            limitExhausted = limitExhausted,
-            onBytes = byteAccountant(destination),
-            onByteLimit = onByteLimit,
-            onComplete = { onTunnelComplete(client, outbound, peerAddress) },
-            onUpstreamFailure = { reason ->
-                if (isTrafficAllowed()) recordFailure(authority, reason)
-            },
-        ).start()
-        return true
-    }
+    ): ProxyTunnelRelay = ProxyTunnelRelay(
+        client = client,
+        clientInput = clientInput,
+        upstream = outbound,
+        relayExecutor = relayPool,
+        flowSchedulers = flowSchedulers,
+        reserveBytes = reserveBytes,
+        limitExhausted = limitExhausted,
+        onBytes = byteAccountant(destination),
+        onByteLimit = onByteLimit,
+        onComplete = { onTunnelComplete(client, outbound, peerAddress) },
+        onTerminal = { terminal -> diagnostics.record(terminal.diagnosticCategory) },
+        onUpstreamFailure = { reason ->
+            if (isTrafficAllowed()) recordFailure(authority, reason)
+        },
+    )
 
     private fun byteAccountant(destination: String): (Boolean, Int) -> Unit = { toInternet, count ->
         onBytes(toInternet, count)
@@ -398,26 +382,12 @@ internal class ProxyRequestHandler(
         else -> "The CONNECT request is invalid."
     }
 
-    private data class ConnectionResult(
-        val socket: Socket?,
-        val timedOut: Boolean,
-    )
-
-    private sealed interface DestinationResolution {
-        data class Allowed(val addresses: List<InetAddress>) : DestinationResolution
-        data object Blocked : DestinationResolution
-        data object TimedOut : DestinationResolution
-        data object Failed : DestinationResolution
-    }
-
     private companion object {
         const val HEADER_TIMEOUT_MILLIS = 10_000
         const val CONNECT_TIMEOUT_MILLIS = 10_000
         val ALLOWED_CONNECT_PORTS = setOf(
             80, 443, 465, 587, 993, 995, 3478, 5060, 5222, 5223, 5228, 5349, 8080, 8443, 8883,
         )
-        const val DNS_TIMEOUT_MILLIS = 10_000
-        const val MAX_DNS_ADDRESSES = 16
         const val SOCKET_READ_TIMEOUT_MILLIS = 30_000
         const val RESPONSE_BUFFER_SIZE = 8 * 1024
         val CONNECT_ESTABLISHED = "HTTP/1.1 200 Connection Established\r\n\r\n".toByteArray(Charsets.US_ASCII)

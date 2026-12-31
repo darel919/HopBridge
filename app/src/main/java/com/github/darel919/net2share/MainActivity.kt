@@ -222,6 +222,7 @@ class MainActivity : ComponentActivity() {
                     onResume = { requestResume(allowMetered = false) },
                     onPacEnabledChange = ::setPacEnabled,
                     onPlainHttpForwardingEnabledChange = ::setPlainHttpForwardingEnabled,
+                    onSocks5ForwardingEnabledChange = ::setSocks5ForwardingEnabled,
                     onKeepScreenOn = ::setKeepScreenOn,
                     onDismissNotice = { notice.value = null },
                     onNoticeAction = ::performNoticeAction,
@@ -486,6 +487,18 @@ class MainActivity : ComponentActivity() {
             return
         }
         service.setPlainHttpForwardingEnabled(enabled)
+    }
+
+    private fun setSocks5ForwardingEnabled(enabled: Boolean) {
+        val service = hotspotService
+        if (service == null) {
+            notice.value = SetupNotice(
+                title = "Sharing service unavailable",
+                message = "Reconnect to net2share before changing SOCKS5 forwarding.",
+            )
+            return
+        }
+        service.setSocks5ForwardingEnabled(enabled)
     }
 
     private fun setKeepScreenOn(enabled: Boolean) {

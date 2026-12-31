@@ -42,5 +42,5 @@ Use manual mode if the client has no PAC field or doesn't send requests with Aut
 
 - **No internet after joining:** Confirm the proxy is saved for that Wi-Fi network (don't leave the Automatic URL blank).
 - **Credential prompt:** Turn proxy authentication off, clear any saved username/password, and re-save. net2share never sends a `407` challenge.
-- **Some apps fail:** The proxy handles TCP `CONNECT` on ports `443`, `5060`, and `8080` (plus optional port `80` `GET`/`HEAD` if enabled). It does **not** carry UDP, QUIC, SOCKS, or apps that ignore the system Wi-Fi proxy.
+- **Some apps fail:** The proxy handles TCP `CONNECT` on common public ports (plus optional port `80` `GET`/`HEAD` if enabled). UDP, QUIC, and SOCKS only work through the optional SOCKS5 proxy toggle (for apps with their own SOCKS5 settings); apps that ignore both the Wi-Fi proxy and SOCKS5 settings still fail.
 - **Leaving the network:** Follow the [client rollback guide](client-rollback.md) to restore normal proxy settings.

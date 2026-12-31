@@ -39,6 +39,7 @@ internal sealed interface HotspotSnapshot {
         val diagnostics: ProxyDiagnosticSnapshot,
         val setup: SetupServiceStatus,
         val usageSessionId: String? = null,
+        val socksPort: Int? = null,
     ) : HotspotSnapshot {
         val hasExchangedBytes: Boolean
             get() = bytesToInternet > 0L || bytesFromInternet > 0L
