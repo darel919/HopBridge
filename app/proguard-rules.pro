@@ -21,3 +21,8 @@
 -keep class kotlin.LazyKt__LazyJVMKt { *; }
 -keep class kotlin.LazyThreadSafetyMode { *; }
 -keep class kotlin.jvm.functions.** { *; }
+
+# Keep app classes called directly by instrumentation tests (including
+# updater-smoke running against the previous release).
+-keep class com.github.darel919.net2share.update.** { *; }
+-keep class com.github.darel919.net2share.hotspot.HotspotSnapshot** { *; }
