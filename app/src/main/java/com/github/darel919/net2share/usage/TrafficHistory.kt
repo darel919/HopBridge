@@ -222,7 +222,7 @@ internal class TrafficHistory(context: Context) {
     private fun writeUsage(db: SQLiteDatabase, key: UsageKey, bytes: Long) {
         db.execSQL(
             USAGE_UPSERT,
-            arrayOf(key.day, key.session, key.peer, clientId(key.session, key.peer), key.destination, bytes),
+            arrayOf<Any>(key.day, key.session, key.peer, clientId(key.session, key.peer), key.destination, bytes),
         )
     }
 
