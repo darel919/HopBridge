@@ -7,3 +7,7 @@
 # releaseAndroidTest R8 shrinking.
 -dontwarn com.google.errorprone.annotations.CanIgnoreReturnValue
 -dontwarn com.google.errorprone.annotations.MustBeClosed
+
+# AndroidX Tracing is excluded from the androidTest APK classpath when present
+# on the app classpath, so keep it available for AndroidJUnitRunner at runtime.
+-keep class androidx.tracing.** { *; }
