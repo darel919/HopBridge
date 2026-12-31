@@ -275,9 +275,7 @@ internal class HttpConnectProxy(
             direction: Socks5TrafficDirection,
             payloadBytes: Int,
         ): Socks5ByteReservation? {
-            if (payloadBytes <= 0) return null
-            if (byteLimit != null && remainingBytes.get() < payloadBytes) return null
-            if (reserveBytes(payloadBytes) < payloadBytes) return null
+            if (payloadBytes <= 0 || !reserveExactBytes(payloadBytes)) return null
             return object : Socks5ByteReservation {
                 private val committed = AtomicBoolean(false)
 
@@ -295,7 +293,11 @@ internal class HttpConnectProxy(
                     )
                 }
 
-                override fun close() = Unit
+                override fun close() {
+                    if (!committed.get() && byteLimit != null) {
+                        remainingBytes.addAndGet(payloadBytes.toLong())
+                    }
+                }
             }
         }
     }
@@ -501,6 +503,16 @@ internal class HttpConnectProxy(
             if (remaining <= 0L) return 0
             val allowed = minOf(remaining, requested.toLong()).toInt()
             if (remainingBytes.compareAndSet(remaining, remaining - allowed)) return allowed
+        }
+    }
+
+    private fun reserveExactBytes(requested: Int): Boolean {
+        if (byteLimit == null) return true
+        val amount = requested.toLong()
+        while (true) {
+            val remaining = remainingBytes.get()
+            if (remaining < amount) return false
+            if (remainingBytes.compareAndSet(remaining, remaining - amount)) return true
         }
     }
 
