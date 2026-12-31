@@ -96,7 +96,7 @@ object ShizukuAccess {
     fun isShellUid(): Boolean = shizukuUid() == SHELL_UID
 
     fun serverVersion(): Int =
-        if (!isBinderLive()) -1 else runCatching { Shizuku.getServerVersion() }.getOrDefault(-1)
+        if (!isBinderLive()) -1 else runCatching { Shizuku.getVersion() }.getOrDefault(-1)
 
     fun isPreV11(): Boolean =
         if (!isBinderLive()) true else runCatching { Shizuku.isPreV11() }.getOrDefault(true)

@@ -620,6 +620,7 @@ internal class LocalOnlyHotspotSession(
             return
         }
         val setup = runtime.setupStatus()
+        val options = startupOptions
         val previousActive = (currentSnapshot as? HotspotSnapshot.Active)
             ?.takeIf { it.sessionId == existingSessionId }
         val bandwidthRates = if (sampleBandwidth || previousActive == null) {
@@ -666,11 +667,11 @@ internal class LocalOnlyHotspotSession(
                 diagnostics = metrics.diagnostics,
                 setup = setup,
                 socksPort = metrics.socksPort,
-                sharingMode = when (startupOptions?.sharingMode) {
+                sharingMode = when (options?.sharingMode) {
                     SharingMode.AUTOMATIC, null -> SharingMode.STANDARD
-                    else -> startupOptions.sharingMode
+                    else -> options.sharingMode
                 },
-                upstreamPolicy = startupOptions?.upstreamPolicy ?: UpstreamPolicy.VPN_REQUIRED,
+                upstreamPolicy = options?.upstreamPolicy ?: UpstreamPolicy.VPN_REQUIRED,
             ),
         )
     }
