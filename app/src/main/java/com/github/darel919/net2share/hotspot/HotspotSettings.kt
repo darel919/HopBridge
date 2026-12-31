@@ -3,9 +3,25 @@ package com.github.darel919.net2share.hotspot
 import android.os.Build
 import java.nio.charset.StandardCharsets
 
+internal enum class SharingMode {
+    AUTOMATIC,
+    ENHANCED,
+    STANDARD,
+}
+
+internal enum class UpstreamPolicy {
+    VPN_REQUIRED,
+    DIRECT_ALLOWED,
+}
+
+internal const val ENHANCED_SHARING_UNAVAILABLE_MESSAGE =
+    "Enhanced transparent tethering is not qualified or enabled in this build yet. No hotspot was started. Choose Automatic or Standard to share with the existing proxy, or wait for a qualified enhanced release."
+
 internal data class HotspotSettings(
     val ssid: String = "",
     val passphrase: String = "",
+    val sharingMode: SharingMode = SharingMode.AUTOMATIC,
+    val upstreamPolicy: UpstreamPolicy = UpstreamPolicy.VPN_REQUIRED,
 ) {
     val customCredentialsRequested: Boolean
         get() = ssid.isNotEmpty() || passphrase.isNotEmpty()

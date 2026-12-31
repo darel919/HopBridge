@@ -510,12 +510,12 @@ class MainActivity : ComponentActivity() {
         rememberedCredentialsCoordinator.restore { result ->
             when (result) {
                 RememberedHotspotCredentialsRead.Empty -> {
-                    hotspotSettings.value = HotspotSettings()
+                    hotspotSettings.value = hotspotSettings.value.copy(ssid = "", passphrase = "")
                     selectedHotspotSettings = hotspotSettings.value
                 }
                 is RememberedHotspotCredentialsRead.Saved -> {
                     if (HotspotCustomizationAvailability.current().available) {
-                        hotspotSettings.value = HotspotSettings(result.credentials.ssid, result.credentials.passphrase)
+                        hotspotSettings.value = hotspotSettings.value.copy(ssid = result.credentials.ssid, passphrase = result.credentials.passphrase)
                         selectedHotspotSettings = hotspotSettings.value
                         rememberedCredentialsCoordinator.snapshotChanged(snapshot.value)
                     }

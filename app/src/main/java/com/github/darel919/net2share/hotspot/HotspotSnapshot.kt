@@ -40,6 +40,8 @@ internal sealed interface HotspotSnapshot {
         val setup: SetupServiceStatus,
         val usageSessionId: String? = null,
         val socksPort: Int? = null,
+        val sharingMode: SharingMode = SharingMode.STANDARD,
+        val upstreamPolicy: UpstreamPolicy = UpstreamPolicy.VPN_REQUIRED,
     ) : HotspotSnapshot {
         val hasExchangedBytes: Boolean
             get() = bytesToInternet > 0L || bytesFromInternet > 0L

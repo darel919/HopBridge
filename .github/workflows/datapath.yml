@@ -1,0 +1,41 @@
+name: Datapath (Go)
+
+on:
+  pull_request:
+    branches: [main, proxy-connect-reliability]
+    paths:
+      - "datapath/**"
+      - ".github/workflows/datapath.yml"
+  push:
+    branches: [main, proxy-connect-reliability]
+    paths:
+      - "datapath/**"
+      - ".github/workflows/datapath.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  go-verify:
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Check out sources
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - name: Set up Go (pinned)
+        uses: actions/setup-go@v6
+        with:
+          go-version: "1.26.3"
+          cache: false
+      - name: Verify module tidy state
+        working-directory: datapath
+        run: |
+          go mod tidy
+          git diff --exit-code -- go.mod go.sum
+      - name: Vet
+        working-directory: datapath
+        run: go vet ./...
+      - name: Test core datapath
+        working-directory: datapath
+        run: go test -race -count=1 ./core/...

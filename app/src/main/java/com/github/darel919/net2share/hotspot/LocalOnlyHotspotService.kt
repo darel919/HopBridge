@@ -24,6 +24,8 @@ import android.text.format.Formatter
 import android.util.Log
 import com.github.darel919.net2share.MainActivity
 import com.github.darel919.net2share.R
+import com.github.darel919.net2share.enhanced.EnhancedSessionCoordinator
+import com.github.darel919.net2share.enhanced.EnhancedSessionState
 import com.github.darel919.net2share.update.UpdateOperationGate
 import com.github.darel919.net2share.usage.TrafficHistoryAccess
 import java.util.concurrent.Executor
@@ -44,6 +46,7 @@ class LocalOnlyHotspotService : Service() {
     private var wakeLock: PowerManager.WakeLock? = null
     private var wakeLockStartedAtElapsed = 0L
     private var publishedSnapshot: HotspotSnapshot = HotspotSnapshot.Idle
+    private var enhancedCoordinator: EnhancedSessionCoordinator? = null
 
     inner class HotspotBinder : Binder() {
         fun service(): LocalOnlyHotspotService = this@LocalOnlyHotspotService
@@ -89,6 +92,8 @@ class LocalOnlyHotspotService : Service() {
                 HotspotSettings(
                     intent.getStringExtra(EXTRA_SSID).orEmpty(),
                     intent.getStringExtra(EXTRA_PASSPHRASE).orEmpty(),
+                    sharingMode = intent.getStringExtra(EXTRA_SHARING_MODE)?.let { runCatching { SharingMode.valueOf(it) }.getOrDefault(SharingMode.AUTOMATIC) } ?: SharingMode.AUTOMATIC,
+                    upstreamPolicy = intent.getStringExtra(EXTRA_UPSTREAM_POLICY)?.let { runCatching { UpstreamPolicy.valueOf(it) }.getOrDefault(UpstreamPolicy.VPN_REQUIRED) } ?: UpstreamPolicy.VPN_REQUIRED,
                 ),
             )
             ACTION_STOP -> stopHotspotSession()
@@ -151,6 +156,7 @@ class LocalOnlyHotspotService : Service() {
     }
 
     fun stopHotspotSession() {
+        stopEnhancedGate()
         if (!::session.isInitialized) return
         stopRequested = true
         session.stop()
@@ -160,6 +166,7 @@ class LocalOnlyHotspotService : Service() {
 
     override fun onDestroy() {
         mainHandler.removeCallbacks(refreshTask)
+        stopEnhancedGate()
         releaseWakeLease()
         if (::session.isInitialized) {
             session.stop()
@@ -199,6 +206,10 @@ class LocalOnlyHotspotService : Service() {
             session.failBeforeStart("Android could not show the sharing notification. Enable notifications and retry.")
             return
         }
+        if (settings.sharingMode == SharingMode.ENHANCED) {
+            startEnhancedGate(settings)
+            return
+        }
         session.start(
             prerequisiteFailure(settings),
             settings,
@@ -210,6 +221,30 @@ class LocalOnlyHotspotService : Service() {
             requireGuestApproval,
             isSocks5ForwardingEnabled(),
         )
+    }
+
+    private fun startEnhancedGate(settings: HotspotSettings) {
+        enhancedCoordinator?.close()
+        val coordinator = EnhancedSessionCoordinator(applicationContext)
+        enhancedCoordinator = coordinator
+        coordinator.setListener { state, message ->
+            if (state != EnhancedSessionState.ERROR) return@setListener
+            mainHandler.post {
+                if (enhancedCoordinator !== coordinator) return@post
+                session.failBeforeStart(message ?: ENHANCED_SHARING_UNAVAILABLE_MESSAGE)
+                coordinator.close()
+                enhancedCoordinator = null
+            }
+        }
+        coordinator.start(settings.upstreamPolicy)
+    }
+
+    private fun stopEnhancedGate() {
+        enhancedCoordinator?.let { coordinator ->
+            coordinator.stop()
+            coordinator.close()
+        }
+        enhancedCoordinator = null
     }
 
     private fun prerequisiteFailure(settings: HotspotSettings): String? {
@@ -426,6 +461,8 @@ class LocalOnlyHotspotService : Service() {
         private const val EXTRA_REQUIRE_GUEST_APPROVAL = "com.github.darel919.net2share.extra.REQUIRE_GUEST_APPROVAL"
         private const val EXTRA_SSID = "com.github.darel919.net2share.extra.HOTSPOT_SSID"
         private const val EXTRA_PASSPHRASE = "com.github.darel919.net2share.extra.HOTSPOT_PASSPHRASE"
+        private const val EXTRA_SHARING_MODE = "com.github.darel919.net2share.extra.SHARING_MODE"
+        private const val EXTRA_UPSTREAM_POLICY = "com.github.darel919.net2share.extra.UPSTREAM_POLICY"
         private const val NOTIFICATION_CHANNEL_ID = "sharing_session"
         private const val NOTIFICATION_ID = 1
         private const val STOP_REQUEST_CODE = 1
@@ -470,6 +507,8 @@ class LocalOnlyHotspotService : Service() {
             if (verificationEndpoint != null) intent.putExtra(EXTRA_VERIFICATION_ENDPOINT, verificationEndpoint)
             if (settings.ssid.isNotEmpty()) intent.putExtra(EXTRA_SSID, settings.ssid)
             if (settings.passphrase.isNotEmpty()) intent.putExtra(EXTRA_PASSPHRASE, settings.passphrase)
+            intent.putExtra(EXTRA_SHARING_MODE, settings.sharingMode.name)
+            intent.putExtra(EXTRA_UPSTREAM_POLICY, settings.upstreamPolicy.name)
             context.startForegroundService(intent)
         }
 

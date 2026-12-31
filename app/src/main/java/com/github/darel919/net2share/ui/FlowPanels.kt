@@ -6,6 +6,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.Canvas
 import androidx.compose.material3.Card
@@ -14,6 +15,7 @@ import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -30,6 +32,7 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
@@ -42,6 +45,8 @@ import com.github.darel919.net2share.hotspot.HotspotAccessMode
 import com.github.darel919.net2share.hotspot.HotspotCustomizationAvailability
 import com.github.darel919.net2share.hotspot.HotspotSettings
 import com.github.darel919.net2share.hotspot.HotspotSnapshot
+import com.github.darel919.net2share.hotspot.SharingMode
+import com.github.darel919.net2share.hotspot.UpstreamPolicy
 
 @Composable
 internal fun HomeHeader(
@@ -247,6 +252,11 @@ internal fun HotspotSettingsSummary(
                 if (availability.available && settings.ssid.isNotEmpty()) {
                     Text("Network name  ·  ${settings.ssid}", style = MaterialTheme.typography.bodySmall)
                 }
+                Text(
+                    "Sharing mode  ·  ${sharingModeSummaryLabel(settings.sharingMode)}",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
             }
             TextButton(onClick = onOpenSettings) { Text("Configure") }
         }
@@ -273,6 +283,15 @@ internal fun HotspotSettingsCard(
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
+            SharingModeSelector(settings, onSettingsChange)
+            UpstreamPolicySelector(settings, onSettingsChange)
+            if (settings.sharingMode == SharingMode.ENHANCED) {
+                Text(
+                    "Enhanced transparent tethering is experimental and is not qualified or enabled in this build yet. Starting in Enhanced mode will fail closed: no hotspot will be started and there is no automatic fallback to the standard proxy. Choose Automatic or Standard to share in this build.",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.error,
+                )
+            }
             if (!availability.available) {
                 Text(
                     availability.explanation,
@@ -281,7 +300,7 @@ internal fun HotspotSettingsCard(
                 )
                 if (settings.customCredentialsRequested) {
                     Text("Saved custom details cannot be applied on this device.", color = MaterialTheme.colorScheme.error)
-                    TextButton(onClick = { onSettingsChange(HotspotSettings()) }) { Text("Clear custom details") }
+                    TextButton(onClick = { onSettingsChange(settings.copy(ssid = "", passphrase = "")) }) { Text("Clear custom details") }
                 }
             } else {
                 OutlinedTextField(
@@ -319,6 +338,89 @@ internal fun HotspotSettingsCard(
             }
         }
     }
+}
+
+@Composable
+private fun SharingModeSelector(
+    settings: HotspotSettings,
+    onSettingsChange: (HotspotSettings) -> Unit,
+) {
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text("Sharing mode", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+        SettingsRadioOption(
+            title = "Automatic",
+            description = "Uses the standard proxy in this build until enhanced tethering is qualified.",
+            selected = settings.sharingMode == SharingMode.AUTOMATIC,
+            onSelect = { onSettingsChange(settings.copy(sharingMode = SharingMode.AUTOMATIC)) },
+        )
+        SettingsRadioOption(
+            title = "Enhanced (experimental — unavailable)",
+            description = "Transparent tethering guests can use without configuring a proxy. Not qualified or enabled in this build yet.",
+            selected = settings.sharingMode == SharingMode.ENHANCED,
+            onSelect = { onSettingsChange(settings.copy(sharingMode = SharingMode.ENHANCED)) },
+        )
+        SettingsRadioOption(
+            title = "Standard",
+            description = "Protected guest Wi-Fi with the existing explicit proxy setup.",
+            selected = settings.sharingMode == SharingMode.STANDARD,
+            onSelect = { onSettingsChange(settings.copy(sharingMode = SharingMode.STANDARD)) },
+        )
+    }
+}
+
+@Composable
+private fun SettingsRadioOption(
+    title: String,
+    description: String,
+    selected: Boolean,
+    onSelect: () -> Unit,
+) {
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .selectable(selected = selected, onClick = onSelect, role = Role.RadioButton),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        RadioButton(selected = selected, onClick = null)
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Text(title, style = MaterialTheme.typography.bodyLarge)
+            Text(description, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+    }
+}
+
+@Composable
+private fun UpstreamPolicySelector(
+    settings: HotspotSettings,
+    onSettingsChange: (HotspotSettings) -> Unit,
+) {
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text("Upstream route", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+        Text(
+            "Applies to enhanced tethering, which is unavailable in this build. The standard proxy uses Android’s validated active network and this choice does not change its behavior.",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        SettingsRadioOption(
+            title = "Require VPN",
+            description = "Enhanced mode must use the selected VPN and must never fall back to a direct connection.",
+            selected = settings.upstreamPolicy == UpstreamPolicy.VPN_REQUIRED,
+            onSelect = { onSettingsChange(settings.copy(upstreamPolicy = UpstreamPolicy.VPN_REQUIRED)) },
+        )
+        SettingsRadioOption(
+            title = "Allow direct connection",
+            description = "Enhanced mode may use a direct physical network only when explicitly selected here.",
+            selected = settings.upstreamPolicy == UpstreamPolicy.DIRECT_ALLOWED,
+            onSelect = { onSettingsChange(settings.copy(upstreamPolicy = UpstreamPolicy.DIRECT_ALLOWED)) },
+        )
+    }
+}
+
+private fun sharingModeSummaryLabel(mode: SharingMode): String = when (mode) {
+    SharingMode.AUTOMATIC -> "Automatic (standard proxy in this build)"
+    SharingMode.ENHANCED -> "Enhanced (experimental — unavailable in this build)"
+    SharingMode.STANDARD -> "Standard"
 }
 
 @Composable

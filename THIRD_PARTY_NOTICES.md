@@ -17,7 +17,9 @@ Original net2share source is licensed under AGPL-3.0-only. Third-party app and l
 | JUnit | 4.13.2 | Local unit test framework | EPL-1.0; test scope only |
 | AndroidX Test Runner | 1.7.0 | API 31 release install and upgrade instrumentation | Apache-2.0; test scope only |
 | AndroidX Test Ext JUnit | 1.3.0 | Android instrumentation test integration | Apache-2.0; test scope only |
+| Shizuku API (`dev.rikka.shizuku:api`) | 13.1.5 | Optional Shizuku permission/UserService client API (experimental enhanced mode) | MIT |
+| Shizuku Provider (`dev.rikka.shizuku:provider`) | 13.1.5 | Shizuku binder provider for net2share (experimental enhanced mode) | MIT |
 
-The Apache-2.0 license text is in [licenses/Apache-2.0.txt](licenses/Apache-2.0.txt). The Gradle Wrapper JAR was obtained from the Gradle 9.9.4 source tag and its SHA-256 is 621008afc4f5d59357fcf06ffa644dd5aade5e091bdc363742710445f73cdaf8. The wrapper distribution URL and SHA-256 are pinned in gradle/wrapper/gradle-wrapper.properties.
+The Apache-2.0 license text is in [licenses/Apache-2.0.txt](licenses/Apache-2.0.txt). The Shizuku MIT license text is in [licenses/MIT-Shizuku-API.txt](licenses/MIT-Shizuku-API.txt). The Gradle Wrapper JAR was obtained from the Gradle 9.9.4 source tag and its SHA-256 is 621008afc4f5d59357fcf06ffa644dd5aade5e091bdc363742710445f73cdaf8. The wrapper distribution URL and SHA-256 are pinned in gradle/wrapper/gradle-wrapper.properties.
 
 The Android SDK Platform 36 is a build-time SDK and is not redistributed by this repository. Its terms are presented by the Android SDK tooling.

@@ -26,3 +26,8 @@
 # updater-smoke running against the previous release).
 -keep class com.github.darel919.net2share.update.** { *; }
 -keep class com.github.darel919.net2share.hotspot.HotspotSnapshot** { *; }
+-keep class com.github.darel919.net2share.enhanced.PrivilegedTetherService { *; }
+-keep class com.github.darel919.net2share.enhanced.IShizukuTetherService { *; }
+-keep class com.github.darel919.net2share.enhanced.IShizukuTetherService$* { *; }
+-keep class rikka.shizuku.** { *; }
+-dontwarn rikka.shizuku.**

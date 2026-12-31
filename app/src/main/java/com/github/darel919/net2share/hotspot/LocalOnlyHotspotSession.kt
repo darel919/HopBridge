@@ -95,6 +95,10 @@ internal class LocalOnlyHotspotSession(
             )
             return
         }
+        if (settings.sharingMode == SharingMode.ENHANCED) {
+            publishPreflightFailure(sessionId, ENHANCED_SHARING_UNAVAILABLE_MESSAGE)
+            return
+        }
         if (prerequisiteMessage != null) {
             publishPreflightFailure(sessionId, prerequisiteMessage)
             return
@@ -116,6 +120,8 @@ internal class LocalOnlyHotspotSession(
             initialWifiNetworks = startupContext.initialWifiNetworks,
             accessMode = startupContext.accessMode,
             customCredentialsRequested = settings.customCredentialsRequested,
+            sharingMode = settings.sharingMode,
+            upstreamPolicy = settings.upstreamPolicy,
         )
         sessionByteLimit = byteLimit
         retryAttempt = 0
@@ -660,6 +666,11 @@ internal class LocalOnlyHotspotSession(
                 diagnostics = metrics.diagnostics,
                 setup = setup,
                 socksPort = metrics.socksPort,
+                sharingMode = when (startupOptions?.sharingMode) {
+                    SharingMode.AUTOMATIC, null -> SharingMode.STANDARD
+                    else -> startupOptions.sharingMode
+                },
+                upstreamPolicy = startupOptions?.upstreamPolicy ?: UpstreamPolicy.VPN_REQUIRED,
             ),
         )
     }
@@ -757,6 +768,8 @@ internal class LocalOnlyHotspotSession(
         val initialWifiNetworks: Set<Network>,
         val accessMode: HotspotAccessMode,
         val customCredentialsRequested: Boolean,
+        val sharingMode: SharingMode = SharingMode.AUTOMATIC,
+        val upstreamPolicy: UpstreamPolicy = UpstreamPolicy.VPN_REQUIRED,
     )
 
     private data class StartupContext(
