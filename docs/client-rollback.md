@@ -1,36 +1,18 @@
 # Client proxy rollback
 
-Stop sharing does not restore settings on another device. Before changing a client, record its proxy mode and existing values. Restore them before leaving the net2share Wi-Fi or using another network.
+Stopping net2share does **not** clear proxy settings saved on guest devices. Restore them before using another network.
 
-## Android phones and tablets
+| Platform | Steps |
+|---|---|
+| **iPhone / iPad** | Settings → Wi-Fi → **ⓘ** on the net2share network → **Configure Proxy** → **Off** |
+| **Android** | Wi-Fi details → Edit / Advanced → **Proxy** → **None** |
+| **Windows** | Settings → Network & internet → **Proxy** → turn off **Use setup script** and **Manual proxy setup** |
+| **macOS** | System Settings → Network → active service → Details → **Proxies** → disable net2share PAC/HTTP entries |
+| **Linux / ChromeOS** | Revert the network/desktop proxy settings you changed during setup |
+| **Other devices** | Restore the proxy choice recorded before joining |
 
-Open the net2share Wi-Fi network details and set Proxy to None, or restore the earlier choice and values. Check browser-specific proxy settings as well.
+## Verify
 
-## iPhone and iPad
-
-Open Wi-Fi, tap the information button for the net2share network, and set Configure Proxy to Off. Restore the earlier choice if the network already had a proxy.
-
-## Windows
-
-Open Settings → Network & internet → Proxy. Turn off Use setup script and Manual proxy setup, or restore the values recorded before joining. Check any browser-specific proxy setting separately. This system setting can affect multiple applications.
-
-## macOS
-
-Open System Settings → Network → the active service → Details → Proxies. Turn off the net2share PAC or HTTP proxy selection and restore the previous entries.
-
-## Linux and ChromeOS
-
-Open the same network or desktop proxy settings used during setup. Restore the recorded PAC, manual, or automatic-detection choice. If the setting is managed, ask the administrator to restore it.
-
-## Other devices
-
-Return to the client’s network or system proxy settings and restore the values recorded before joining. If the device has no way to restore a managed setting, do not replace it with net2share settings.
-
-## Confirm restoration
-
-1. Confirm the private net2share host and port are no longer selected.
-2. Reconnect to the usual network if needed.
-3. Open a new HTTPS page and confirm normal connectivity.
-4. If the hotspot address changed during the session, remove the old address rather than reusing it on another network.
-
-OS labels vary by version. Use the client’s own settings help when the path differs. Do not disable security settings or override a managed proxy policy.
+1. Confirm the net2share host and port are no longer selected (also check any browser-specific proxy override).
+2. Reconnect to your usual network.
+3. Load a fresh HTTPS page to confirm normal connectivity.

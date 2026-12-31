@@ -2,34 +2,49 @@
 
 # net2share
 
-net2share is an original Android app licensed under AGPL-3.0-only. It starts a protected Android LocalOnlyHotspot or a Wi-Fi Direct group-owner fallback and lets guests set up an HTTP proxy through Proxy Auto-Configuration (PAC) or manual settings. No separate proxy password is used. Guest approval is off by default; the owner can require approval in Settings before a session, with one guest network address allowed at a time. HTTPS CONNECT is the default; the owner can optionally enable limited public HTTP forwarding. Tailscale remains external to net2share.
+Share your Android device's internet over a local Wi-Fi network and explicit HTTP proxy — no root, no guest app, no proxy password.
+
+net2share starts an Android **LocalOnlyHotspot** (with **Wi-Fi Direct** fallback when Wi-Fi and hotspot cannot run together) and serves a local setup page with a QR code, PAC URL, and manual proxy settings.
+
+## What's included
+
+- **Stable Wi-Fi Direct credentials:** Generated once per installation and stored encrypted so clients can remember the network.
+- **Setup QR & PAC URL:** Guests join the Wi-Fi, scan the QR or open the setup page, and configure **Automatic** proxy (PAC) or **Manual** host/port.
+- **Guest approval (optional):** Off by default. Enable **Require guest approval** in Settings to approve one guest IP per session before traffic flows.
+- **Traffic history tree:** Expandable per-device usage across **Session**, **Week**, **Month**, and **All time**, stored locally in SQLite with optional device nicknames.
+- **Live notification & tiles:** Shows total moved plus upload/download rates in both the app and ongoing notification.
+- **Quick Settings tile:** Add **net2share** in Android's Quick Settings editor to open startup checks or stop an active session.
+
+## Proxy limits
+
+| Supported | Not supported |
+|---|---|
+| TCP `CONNECT` to public ports `443`, `5060`, `8080` (no TLS inspection) | UDP, QUIC, raw IP forwarding |
+| Optional unencrypted `GET`/`HEAD` on port `80` (off by default) | SOCKS, WPAD |
+| Local setup page & PAC script over the guest Wi-Fi | Apps that ignore Wi-Fi proxy settings |
+
+- Leave **Authentication** off on clients and clear any saved proxy username/password.
+- net2share monitors Android's active network and pauses on route changes. It cannot prove or enforce a specific VPN exit node.
+- See [client setup](docs/client-setup.md) and [client rollback](docs/client-rollback.md) for guest instructions.
 
 ## Build
 
-Use JDK 17 and Android SDK Platform 36.1. The project pins Gradle, Android Gradle Plugin, Kotlin, and AndroidX versions in the wrapper and version catalog. The first build downloads those artifacts from their configured upstream repositories.
+Requires **JDK 17** and **Android SDK Platform 36.1**.
 
-Run <code>./gradlew assembleDebug</code> to build the debug APK. Run <code>./gradlew installDebug</code> to install it on a connected Android 12 or newer device.
+```bash
+./gradlew assembleDebug
+./gradlew installDebug
+```
 
-The app requests precise and approximate location together because Android requires precise location permission for LocalOnlyHotspot on the target API level. Android Location Services must also be enabled. The app does not read or store location data.
+Android requires precise location permission and enabled **Location Services** to start a LocalOnlyHotspot or Wi-Fi Direct group. net2share does not read or store location data.
 
-## Quick Settings tile
+## Updates & releases
 
-After installing net2share, open Android's Quick Settings tile editor and add **net2share**. Tap it while sharing is off to open the app's normal permission, consent, and update checks; tap again while starting, sharing, or paused to stop the session. Adding or displaying the tile does not start sharing.
+- Stable releases are built and signed by GitHub Actions (`.github/workflows/release.yml`) with R8 code and resource shrinking enabled.
+- The app checks GitHub Releases daily via WorkManager, verifies the signed manifest and APK signer certificate, and installs only after you tap **Install now** while sharing is idle or finished.
+- See [verification and delivery](docs/verification-and-delivery.md) for release provisioning and test status.
 
-## Sharing boundary
+## License
 
-Join the protected hotspot, scan the setup QR code, and copy the PAC URL into the device’s automatic proxy settings. The offline setup page also shows manual host and port settings for clients that cannot use PAC. Leave proxy authentication off and clear old saved proxy credentials. PAC and client setup behavior still need device testing. net2share supports CONNECT to public HTTPS destinations on port 443 and does not inspect TLS. It does not support UDP, QUIC, raw IP forwarding, SOCKS, WPAD, or apps that ignore proxy settings. The app monitors the current Android network and pauses when it detects a change; it cannot prove or enforce a particular VPN exit.
-
-The proxy is fail-closed if Android does not expose exactly one distinct local hotspot address. It accepts well-formed requests only from the verified guest interface and subnet and opens destinations through the selected Android network after destination checks. With **Require guest approval** off, any guest address on that protected network can use the proxy within the session limits. When approval is on, no outbound connection opens until the owner approves one pending guest address. That address is not a verified device or MAC identity. The proxy never creates a direct internet route. An optional owner setting can enable plain HTTP forwarding for bodyless GET and HEAD requests to public port 80 destinations; it is off by default and HTTP content is not encrypted. HTTPS CONNECT on port 443 remains available. An optional operator-controlled HTTPS probe can observe one source address and gate proxy traffic on a fresh response; it does not enforce a VPN exit or prevent changes between checks. Stop sharing from the app or ongoing notification. Client proxy settings can persist after disconnect; use the [client setup guide](docs/client-setup.md) and [rollback guide](docs/client-rollback.md).
-
-Physical Android devices, client platforms, VPN exit behavior, and throughput still need validation. Android firmware must expose an unambiguous local hotspot interface through `NetworkInterface` before the proxy can start. See the [milestone-zero report](docs/milestone-zero-report.md) and [implementation handoff](docs/implementation-handoff.md).
-
-## License and source
-
-Original project files are licensed under AGPL-3.0-only. The complete license is in [LICENSE](LICENSE); third-party notices are in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md). The repository source is at [github.com/darel919/net2share](https://github.com/darel919/net2share).
-
-## Updates and releases
-
-The app checks the latest stable GitHub Release with WorkManager, verifies a signed manifest and APK signer, and hands installation to Android only after the owner chooses Install now. Sharing can start while GitHub is unavailable, and updates wait until the hotspot session is Idle or Finished before installation.
-
-Release builds require a stable Android keystore and an independent ECDSA manifest signing key configured in the protected `android-release` GitHub Actions environment. No signing keys or release APK are stored in this repository. The release workflow is implemented but has not run against the canonical GitHub repository; the updater is not provisioned until its public verification key and signer fingerprint are configured. See the [release and evidence report](docs/verification-and-delivery.md).
+Licensed under **AGPL-3.0-only**. See [LICENSE](LICENSE) and [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
+Source: [github.com/darel919/net2share](https://github.com/darel919/net2share).
