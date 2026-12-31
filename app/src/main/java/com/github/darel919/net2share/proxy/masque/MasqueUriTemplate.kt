@@ -56,6 +56,27 @@ internal data class MasqueAuthority private constructor(
             return normalizeAuthorityHost(host)?.let { MasqueAuthority(it, port) }
         }
 
+        private fun normalizeAuthorityHost(value: String): String? {
+            if (value.isEmpty() || value.any { it.code !in 0x21..0x7e || it == '%' || it == '@' }) return null
+            if (value.contains(':')) {
+                val address = runCatching { InetAddress.getByName(value) }.getOrNull() as? Inet6Address ?: return null
+                return address.hostAddress.substringBefore('%').lowercase()
+            }
+            if (value.all { it.isDigit() || it == '.' }) {
+                val parts = value.split('.')
+                if (parts.size != 4 || parts.any { part ->
+                        part.isEmpty() || part.length > 3 || part.length > 1 && part.startsWith('0') ||
+                            part.toIntOrNull()?.let { it in 0..255 } != true
+                    }
+                ) return null
+                return runCatching { InetAddress.getByName(value).hostAddress }.getOrNull()
+            }
+            val ascii = runCatching { IDN.toASCII(value, IDN.USE_STD3_ASCII_RULES).lowercase() }
+                .getOrNull()?.removeSuffix(".") ?: return null
+            if (ascii.isEmpty() || ascii.length > 253 || ascii.split('.').any { it.isEmpty() || it.length > 63 }) return null
+            return ascii
+        }
+
         private const val DEFAULT_HTTPS_PORT = 443
     }
 }
@@ -236,22 +257,6 @@ internal class MasqueUriTemplate private constructor(
                 ?.removeSuffix(".") ?: return null
             if (ascii.isEmpty() || ascii.length > 253 || ascii.split('.').any { it.isEmpty() || it.length > 63 }) return null
             return ascii to null
-        }
-
-        private fun normalizeAuthorityHost(value: String): String? {
-            if (value.isEmpty() || value.any { it.code !in 0x21..0x7e || it == '%' || it == '@' }) return null
-            if (value.contains(':')) {
-                val address = runCatching { InetAddress.getByName(value) }.getOrNull() as? Inet6Address ?: return null
-                return address.hostAddress.substringBefore('%').lowercase()
-            }
-            if (value.all { it.isDigit() || it == '.' }) {
-                val normalized = normalizeTargetHost(value, value)?.first ?: return null
-                return normalized
-            }
-            val ascii = runCatching { IDN.toASCII(value, IDN.USE_STD3_ASCII_RULES).lowercase() }.getOrNull()
-                ?.removeSuffix(".") ?: return null
-            if (ascii.isEmpty() || ascii.length > 253 || ascii.split('.').any { it.isEmpty() || it.length > 63 }) return null
-            return ascii
         }
 
         private data class TemplateExpression(val start: Int, val end: Int, val name: String)

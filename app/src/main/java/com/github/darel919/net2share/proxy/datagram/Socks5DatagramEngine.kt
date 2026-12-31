@@ -525,7 +525,7 @@ internal class Socks5DatagramEngine(
     private fun removeMapping(mapping: Mapping) {
         if (mappingSlots.remove(mapping.key, mapping)) {
             runCatching { mapping.channel?.close() }
-            mapping.pending.forEach { pendingBytes -= pending.chargeBytes }
+            mapping.pending.forEach { pendingBytes -= it.chargeBytes }
             mapping.pending.clear()
         }
     }

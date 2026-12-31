@@ -95,7 +95,7 @@ internal class StaggeredAddressDialer(
         attempt: Attempt,
         timeoutMillis: Int,
     ): Future<AttemptResult>? = try {
-        completions.submit<AttemptResult> { attempt.run(timeoutMillis) }.also(attempt::attach)
+        completions.submit { attempt.run(timeoutMillis) }.also(attempt::attach)
     } catch (failure: RuntimeException) {
         attempt.cancel()
         null
