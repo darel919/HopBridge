@@ -1,4 +1,4 @@
-# Release R8 rules for net2share.
+# Release R8 rules for hopbridge.
 # Compose, WorkManager, and AndroidX ship their own consumer rules, and R8
 # keeps manifest-declared components automatically. Add only targeted keeps
 # here if a release build or smoke test surfaces a reflection requirement.
@@ -24,5 +24,10 @@
 
 # Keep app classes called directly by instrumentation tests (including
 # updater-smoke running against the previous release).
--keep class com.github.darel919.net2share.update.** { *; }
--keep class com.github.darel919.net2share.hotspot.HotspotSnapshot** { *; }
+-keep class com.github.darel919.hopbridge.update.** { *; }
+-keep class com.github.darel919.hopbridge.hotspot.HotspotSnapshot** { *; }
+-keep class com.github.darel919.hopbridge.enhanced.PrivilegedTetherService { *; }
+-keep class com.github.darel919.hopbridge.enhanced.IShizukuTetherService { *; }
+-keep class com.github.darel919.hopbridge.enhanced.IShizukuTetherService$* { *; }
+-keep class rikka.shizuku.** { *; }
+-dontwarn rikka.shizuku.**

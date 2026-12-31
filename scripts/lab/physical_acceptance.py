@@ -15,13 +15,13 @@ from pathlib import Path
 from urllib.parse import parse_qsl, urlencode, urlsplit
 
 
-TEST_PACKAGE = "com.github.darel919.net2share.test"
+TEST_PACKAGE = "com.github.darel919.hopbridge.test"
 TEST_RUNNER = f"{TEST_PACKAGE}/androidx.test.runner.AndroidJUnitRunner"
-TEST_CLASS = "com.github.darel919.net2share.hotspot.DedicatedLabAcceptanceTest"
+TEST_CLASS = "com.github.darel919.hopbridge.hotspot.DedicatedLabAcceptanceTest"
 FIXTURE_NAMES = (
-    "net2share-lab-session.json",
-    "net2share-lab-metrics.json",
-    "net2share-lab-cycles.json",
+    "hopbridge-lab-session.json",
+    "hopbridge-lab-metrics.json",
+    "hopbridge-lab-cycles.json",
 )
 MAX_PROBE_BYTES = 16 * 1024
 
@@ -40,10 +40,10 @@ def adb(serial, *arguments, check=True):
 def require_environment():
     expected = (
         "ANDROID_SERIAL",
-        "NET2SHARE_LAB_EXPECTED_MODEL",
-        "NET2SHARE_LAB_CLIENT_INTERFACE",
-        "NET2SHARE_LAB_PROBE_URL",
-        "NET2SHARE_LAB_EVIDENCE",
+        "HOPBRIDGE_LAB_EXPECTED_MODEL",
+        "HOPBRIDGE_LAB_CLIENT_INTERFACE",
+        "HOPBRIDGE_LAB_PROBE_URL",
+        "HOPBRIDGE_LAB_EVIDENCE",
     )
     missing = [name for name in expected if not os.environ.get(name)]
     if missing:
@@ -72,7 +72,7 @@ def run_instrumentation(serial, method, probe_url=None):
     class_name = f"{TEST_CLASS}#{method}"
     arguments = ["am", "instrument", "-w", "-e", "class", class_name]
     if probe_url:
-        arguments.extend(["-e", "net2shareLabProbeUrl", probe_url])
+        arguments.extend(["-e", "hopbridgeLabProbeUrl", probe_url])
     command = shlex.join(arguments + [TEST_RUNNER])
     result = adb(serial, "shell", command, check=False)
     if result.returncode != 0 or "FAILURES!!!" in result.stdout:
@@ -107,8 +107,8 @@ def validate_probe_url(value):
         raise RuntimeError("The controlled probe URL cannot contain credentials or a fragment.")
     if len(value) > 3072 or any(ord(character) < 32 for character in value):
         raise RuntimeError("The controlled probe URL contains unsupported characters.")
-    if any(key == "net2share_request_id" for key, _ in parse_qsl(parsed.query, keep_blank_values=True)):
-        raise RuntimeError("The controlled probe URL must not already define net2share_request_id.")
+    if any(key == "hopbridge_request_id" for key, _ in parse_qsl(parsed.query, keep_blank_values=True)):
+        raise RuntimeError("The controlled probe URL must not already define hopbridge_request_id.")
     return parsed
 
 
@@ -120,7 +120,7 @@ def check_wifi_client(interface):
 
 
 def create_client_connection(interface, fixture, run_id):
-    profile = f"net2share-lab-{run_id}-{uuid.uuid4().hex[:8]}"
+    profile = f"hopbridge-lab-{run_id}-{uuid.uuid4().hex[:8]}"
     try:
         run(
             [
@@ -200,7 +200,7 @@ def send_connect(fixture, destination, expected_status):
 def fetch_controlled_probe(fixture, probe):
     request_id = str(uuid.uuid4())
     query = parse_qsl(probe.query, keep_blank_values=True)
-    query.append(("net2share_request_id", request_id))
+    query.append(("hopbridge_request_id", request_id))
     target = probe.path or "/"
     if query:
         target = f"{target}?{urlencode(query)}"
@@ -261,13 +261,13 @@ def write_evidence(path, evidence):
 
 def run_connected_probe(settings, probe, evidence, state):
     serial = settings["ANDROID_SERIAL"]
-    interface = settings["NET2SHARE_LAB_CLIENT_INTERFACE"]
-    evidence["device"] = verify_device(serial, settings["NET2SHARE_LAB_EXPECTED_MODEL"])
+    interface = settings["HOPBRIDGE_LAB_CLIENT_INTERFACE"]
+    evidence["device"] = verify_device(serial, settings["HOPBRIDGE_LAB_EXPECTED_MODEL"])
     check_wifi_client(interface)
-    run_instrumentation(serial, "startsRealHotspotAndWaitsForControlledSourceProbe", settings["NET2SHARE_LAB_PROBE_URL"])
+    run_instrumentation(serial, "startsRealHotspotAndWaitsForControlledSourceProbe", settings["HOPBRIDGE_LAB_PROBE_URL"])
     state["sessionStarted"] = True
-    fixture = read_private_json(serial, "net2share-lab-session.json")
-    remove_private_fixture(serial, "net2share-lab-session.json")
+    fixture = read_private_json(serial, "hopbridge-lab-session.json")
+    remove_private_fixture(serial, "hopbridge-lab-session.json")
     evidence["tabletProbeAddressFamily"] = fixture.get("probeAddressFamily")
     evidence["checks"]["realHotspotAndTabletProbe"] = "passed"
     run_id = re.sub(r"[^A-Za-z0-9_-]", "", os.environ.get("GITHUB_RUN_ID", "local"))[:24] or "local"
@@ -278,7 +278,7 @@ def run_connected_probe(settings, probe, evidence, state):
     evidence["checks"]["ownerApprovedConnectedClient"] = "passed"
     evidence.update(fetch_controlled_probe(fixture, probe))
     run_instrumentation(serial, "recordsSuccessfulControlledHttpsRelay")
-    metrics = read_private_json(serial, "net2share-lab-metrics.json")
+    metrics = read_private_json(serial, "hopbridge-lab-metrics.json")
     evidence["sessionBytesToInternet"] = metrics.get("bytesToInternet")
     evidence["sessionBytesFromInternet"] = metrics.get("bytesFromInternet")
     evidence["checks"]["authorizedClientControlledHttpsRelay"] = "passed"
@@ -289,7 +289,7 @@ def run_connected_probe(settings, probe, evidence, state):
 
 def run_cycle_acceptance(serial, evidence):
     run_instrumentation(serial, "completesTenRealHotspotStartStopCycles")
-    cycle_metrics = read_private_json(serial, "net2share-lab-cycles.json")
+    cycle_metrics = read_private_json(serial, "hopbridge-lab-cycles.json")
     evidence["startStopCycleDurationsMillis"] = cycle_metrics.get("durationsMillis")
     evidence["checks"]["A02StartStopCyclePortion"] = "passed"
 
@@ -317,7 +317,7 @@ def cleanup_lab(settings, state):
 
 def main():
     settings = require_environment()
-    probe = validate_probe_url(settings["NET2SHARE_LAB_PROBE_URL"])
+    probe = validate_probe_url(settings["HOPBRIDGE_LAB_PROBE_URL"])
     evidence = {"startedAtUtc": datetime.now(timezone.utc).isoformat(), "testedSha": os.environ.get("GITHUB_SHA"), "result": "incomplete", "checks": {}}
     state = {"profile": None, "sessionStarted": False}
     return_code = 1
@@ -337,11 +337,11 @@ def main():
             evidence.setdefault("failure", "The physical lab session cleanup did not complete.")
             return_code = 1
         evidence["finishedAtUtc"] = datetime.now(timezone.utc).isoformat()
-        write_evidence(settings["NET2SHARE_LAB_EVIDENCE"], evidence)
+        write_evidence(settings["HOPBRIDGE_LAB_EVIDENCE"], evidence)
     if return_code != 0:
         raise RuntimeError(evidence["failure"])
     print(f"Physical acceptance slice result: {evidence['result']}")
-    print(f"Sanitized evidence: {settings['NET2SHARE_LAB_EVIDENCE']}")
+    print(f"Sanitized evidence: {settings['HOPBRIDGE_LAB_EVIDENCE']}")
     return 0
 
 

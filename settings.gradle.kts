@@ -14,5 +14,5 @@ dependencyResolutionManagement {
     }
 }
 
-rootProject.name = "net2share"
+rootProject.name = "hopbridge"
 include(":app")

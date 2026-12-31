@@ -18,8 +18,13 @@ path = [
   "app/**",
   "docs/**",
 ]
-SPDX-FileCopyrightText = "2026 net2share contributors"
+SPDX-FileCopyrightText = "2026 hopbridge contributors"
 SPDX-License-Identifier = "AGPL-3.0-only"
+
+[[annotations]]
+path = ["licenses/MIT-Shizuku-API.txt"]
+SPDX-FileCopyrightText = "Copyright (c) 2021 RikkaW"
+SPDX-License-Identifier = "MIT"
 
 [[annotations]]
 path = ["LICENSE"]

@@ -12,8 +12,8 @@ import urllib.parse
 import urllib.request
 
 
-API_URL = "https://api.github.com/repos/darel919/net2share/releases?per_page=100"
-APPLICATION_ID = "com.github.darel919.net2share"
+API_URL = "https://api.github.com/repos/darel919/HopBridge/releases?per_page=100"
+APPLICATION_ID = "com.github.darel919.hopbridge"
 TRUSTED_HOSTS = {
     "api.github.com",
     "github.com",
@@ -43,7 +43,7 @@ def request_bytes(url, maximum_bytes, token=None):
             or parsed.port not in (None, 443)
         ):
             raise SystemExit("A release asset used an untrusted download host.")
-        headers = {"Accept": "application/vnd.github+json", "User-Agent": "net2share-release-ci"}
+        headers = {"Accept": "application/vnd.github+json", "User-Agent": "hopbridge-release-ci"}
         if token:
             headers["Authorization"] = f"Bearer {token}"
         request = urllib.request.Request(next_url, headers=headers)
@@ -95,7 +95,7 @@ def verify_manifest(manifest_bytes, signature_text, public_key_bytes):
     manifest = json.loads(manifest_bytes)
     if manifest.get("applicationId") != APPLICATION_ID:
         raise SystemExit("A previous release targets a different application.")
-    if manifest.get("assetName") != f"net2share-{manifest.get('versionName')}.apk":
+    if manifest.get("assetName") != f"hopbridge-{manifest.get('versionName')}.apk":
         raise SystemExit("A previous release has an invalid APK name.")
     if not re.fullmatch(r"[0-9a-f]{40}", manifest.get("commitSha", "")):
         raise SystemExit("A previous release has an invalid commit SHA.")

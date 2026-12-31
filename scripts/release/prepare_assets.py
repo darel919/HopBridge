@@ -9,7 +9,7 @@ import subprocess
 import tempfile
 
 
-APPLICATION_ID = "com.github.darel919.net2share"
+APPLICATION_ID = "com.github.darel919.hopbridge"
 PRIVATE_KEY_ENV = "UPDATE_SIGNING_PRIVATE_KEY_FILE"
 PUBLIC_KEY_ENV = "UPDATE_MANIFEST_PUBLIC_KEY_X509_B64"
 
@@ -58,10 +58,10 @@ def sign_manifest(manifest_path, private_key, public_key_bytes, output_directory
 
 
 def write_source_archive(commit_sha, version_name, output_directory):
-    destination = output_directory / f"net2share-{version_name}-source.tar.gz"
+    destination = output_directory / f"hopbridge-{version_name}-source.tar.gz"
     with destination.open("wb") as target:
         subprocess.run(
-            ["git", "archive", "--format=tar.gz", "--prefix=net2share/", commit_sha],
+            ["git", "archive", "--format=tar.gz", "--prefix=hopbridge/", commit_sha],
             check=True,
             stdout=target,
         )
@@ -88,7 +88,7 @@ def prepare_assets(apk_path, output_directory):
         raise SystemExit("The manifest signing key file was not created.")
     public_key_bytes = base64.b64decode(public_key_value, validate=True)
     output_directory.mkdir(parents=True, exist_ok=True)
-    asset_name = f"net2share-{version_name}.apk"
+    asset_name = f"hopbridge-{version_name}.apk"
     apk_asset = output_directory / asset_name
     shutil.copyfile(apk_path, apk_asset)
     manifest = {

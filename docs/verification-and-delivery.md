@@ -37,10 +37,10 @@ Pull requests run unsigned checks without access to `android-release` secrets.
 
 ## Nightly physical-device job
 
-`.github/workflows/physical-device-nightly.yml` runs at `02:23 UTC` on an isolated self-hosted runner labeled `self-hosted`, `linux`, `android`, `net2share-owned-lab`. It stays skipped until provisioned with:
+`.github/workflows/physical-device-nightly.yml` runs at `02:23 UTC` on an isolated self-hosted runner labeled `self-hosted`, `linux`, `android`, `hopbridge-owned-lab`. It stays skipped until provisioned with:
 
-- `NET2SHARE_PHYSICAL_RUNNER_ENABLED=true` and `NET2SHARE_OWNED_LAB_ENABLED=true`
-- `NET2SHARE_LAB_DEVICE_SERIAL`, `NET2SHARE_LAB_EXPECTED_MODEL`, `NET2SHARE_LAB_CLIENT_INTERFACE`, `NET2SHARE_LAB_PROBE_URL`
+- `HOPBRIDGE_PHYSICAL_RUNNER_ENABLED=true` and `HOPBRIDGE_OWNED_LAB_ENABLED=true`
+- `HOPBRIDGE_LAB_DEVICE_SERIAL`, `HOPBRIDGE_LAB_EXPECTED_MODEL`, `HOPBRIDGE_LAB_CLIENT_INTERFACE`, `HOPBRIDGE_LAB_PROBE_URL`
 
 The runner needs no release credentials. It verifies a single approved guest relay over a real `LocalOnlyHotspot` plus 10 start/stop cycles, and uploads sanitized metrics without credentials or raw public IPs.
 
