@@ -28,11 +28,20 @@ internal data class UsageRow(
     val memberClientIds: Set<String> = setOf(clientId),
 )
 
+internal data class FailureRow(
+    val clientId: String,
+    val clientLabel: String,
+    val destination: String,
+    val reason: String,
+    val count: Long,
+)
+
 internal class TrafficHistory(context: Context) {
     private val database = TrafficDatabase(context.applicationContext)
     private val stateLock = Any()
     private val flushLock = Any()
     private val pendingUsage = LinkedHashMap<UsageKey, Long>()
+    private val pendingFailures = LinkedHashMap<FailureKey, Long>()
     private val pendingLinks = LinkedHashMap<String, PendingLink>()
     private val overflowSessions = LinkedHashSet<String>()
     private var globalOverflowKey: UsageKey? = null
@@ -46,6 +55,16 @@ internal class TrafficHistory(context: Context) {
         if (safeSession.isEmpty() || safePeer.isEmpty() || safeDestination.isEmpty()) return
         val key = UsageKey(LocalDate.now().toString(), safeSession, safePeer, safeDestination)
         synchronized(stateLock) { addPendingUsage(key, bytes.toLong()) }
+    }
+
+    fun recordFailure(session: String, peer: String, destination: String, reason: String) {
+        val safeSession = bounded(session, MAX_SESSION_LENGTH)
+        val safePeer = bounded(peer, MAX_PEER_LENGTH)
+        val safeDestination = bounded(destination, MAX_DESTINATION_LENGTH).lowercase(Locale.ROOT)
+        val safeReason = bounded(reason, MAX_REASON_LENGTH)
+        if (safeSession.isEmpty() || safePeer.isEmpty() || safeDestination.isEmpty() || safeReason.isEmpty()) return
+        val key = FailureKey(LocalDate.now().toString(), safeSession, safePeer, safeDestination, safeReason)
+        synchronized(stateLock) { addPendingFailure(key, 1L) }
     }
 
     fun rows(period: UsagePeriod, session: String?): List<UsageRow> {
@@ -78,28 +97,64 @@ internal class TrafficHistory(context: Context) {
         }
     }
 
+    fun failureRows(period: UsagePeriod, session: String?): List<FailureRow> {
+        val safeSession = session?.let { bounded(it, MAX_SESSION_LENGTH) }
+        if (period == UsagePeriod.Session && safeSession.isNullOrEmpty()) return emptyList()
+        flush()
+        val today = LocalDate.now()
+        val startDay = when (period) {
+            UsagePeriod.Session, UsagePeriod.AllTime -> null
+            UsagePeriod.Week -> today.with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY))
+            UsagePeriod.Month -> today.withDayOfMonth(1)
+        }
+        val clauses = mutableListOf<String>()
+        val arguments = mutableListOf<String>()
+        if (startDay != null) {
+            clauses += "f.day >= ?"
+            arguments += startDay.toString()
+        }
+        if (period == UsagePeriod.Session) {
+            clauses += "f.session_id = ?"
+            arguments += checkNotNull(safeSession)
+        }
+        val selection = clauses.takeIf { it.isNotEmpty() }?.joinToString(" AND ")?.let { " WHERE $it" }.orEmpty()
+        val sql = """SELECT f.client_id, f.peer, f.destination, f.reason, f.count, l.label_key, l.label
+            FROM traffic_failures f
+            LEFT JOIN traffic_client_links l ON l.client_id = f.client_id$selection
+            ORDER BY f.day ASC, f.client_id ASC, f.destination ASC""".trimIndent()
+        return database.readableDatabase.rawQuery(sql, arguments.toTypedArray()).use { cursor ->
+            aggregateFailureRows(cursor, period)
+        }
+    }
+
     fun flush() = synchronized(flushLock) {
         val batch = synchronized(stateLock) {
             val usage = LinkedHashMap(pendingUsage)
+            val failures = LinkedHashMap(pendingFailures)
             val links = LinkedHashMap(pendingLinks)
             pendingUsage.clear()
+            pendingFailures.clear()
             overflowSessions.clear()
             globalOverflowKey = null
-            FlushBatch(usage, links)
+            FlushBatch(usage, failures, links)
         }
-        if (batch.usage.isEmpty() && batch.links.isEmpty()) return@synchronized
+        if (batch.usage.isEmpty() && batch.failures.isEmpty() && batch.links.isEmpty()) return@synchronized
         try {
             val db = database.writableDatabase
             db.beginTransaction()
             try {
                 batch.usage.forEach { (key, bytes) -> writeUsage(db, key, bytes) }
+                batch.failures.forEach { (key, count) -> writeFailure(db, key, count) }
                 batch.links.forEach { (clientId, link) -> writeLink(db, clientId, link) }
                 db.setTransactionSuccessful()
             } finally {
                 db.endTransaction()
             }
         } catch (failure: Throwable) {
-            synchronized(stateLock) { batch.usage.forEach { (key, bytes) -> addPendingUsage(key, bytes) } }
+            synchronized(stateLock) {
+                batch.usage.forEach { (key, bytes) -> addPendingUsage(key, bytes) }
+                batch.failures.forEach { (key, count) -> addPendingFailure(key, count) }
+            }
             throw failure
         }
         synchronized(stateLock) {
@@ -219,10 +274,62 @@ internal class TrafficHistory(context: Context) {
         }
     }
 
+    private fun aggregateFailureRows(cursor: Cursor, period: UsagePeriod): List<FailureRow> {
+        val totals = LinkedHashMap<FailureRowKey, MutableFailureRow>()
+        while (cursor.moveToNext()) {
+            val storedClientId = cursor.getString(0)
+            val peer = cursor.getString(1)
+            val destination = cursor.getString(2)
+            val reason = cursor.getString(3)
+            val count = cursor.getLong(4)
+            val labelKey = cursor.getString(5)
+            val linkedLabel = cursor.getString(6)
+            val isLinked = !labelKey.isNullOrBlank()
+            val clientId = if (period == UsagePeriod.Session || !isLinked) {
+                storedClientId
+            } else {
+                linkedClientId(checkNotNull(labelKey))
+            }
+            val clientLabel = if (isLinked) {
+                linkedLabel?.takeIf(String::isNotBlank) ?: peer
+            } else {
+                peer
+            }
+            val rowKey = FailureRowKey(clientId, destination, reason)
+            val existing = totals[rowKey]
+            if (existing == null) {
+                totals[rowKey] = MutableFailureRow(clientLabel, count.coerceAtLeast(0L))
+            } else {
+                existing.count = saturatedAdd(existing.count, count.coerceAtLeast(0L))
+            }
+        }
+        return totals.map { (key, value) ->
+            FailureRow(key.clientId, value.clientLabel, key.destination, key.reason, value.count)
+        }.sortedWith(compareByDescending<FailureRow> { it.count }.thenBy { it.destination }.thenBy { it.reason })
+    }
+
+    private fun addPendingFailure(key: FailureKey, count: Long) {
+        val existing = pendingFailures[key]
+        if (existing != null) {
+            pendingFailures[key] = saturatedAdd(existing, count)
+            return
+        }
+        if (pendingFailures.size < MAX_PENDING_FAILURES) {
+            pendingFailures[key] = count
+        }
+    }
+
     private fun writeUsage(db: SQLiteDatabase, key: UsageKey, bytes: Long) {
         db.execSQL(
             USAGE_UPSERT,
             arrayOf<Any>(key.day, key.session, key.peer, clientId(key.session, key.peer), key.destination, bytes),
+        )
+    }
+
+    private fun writeFailure(db: SQLiteDatabase, key: FailureKey, count: Long) {
+        db.execSQL(
+            FAILURE_UPSERT,
+            arrayOf<Any>(key.day, key.session, key.peer, clientId(key.session, key.peer), key.destination, key.reason, count),
         )
     }
 
@@ -240,24 +347,33 @@ internal class TrafficHistory(context: Context) {
     }
 
     private data class UsageKey(val day: String, val session: String, val peer: String, val destination: String)
+    private data class FailureKey(val day: String, val session: String, val peer: String, val destination: String, val reason: String)
     private data class RowKey(val clientId: String, val destination: String)
+    private data class FailureRowKey(val clientId: String, val destination: String, val reason: String)
     private data class PendingLink(val labelKey: String?, val label: String?, val generation: Long)
-    private data class FlushBatch(val usage: Map<UsageKey, Long>, val links: Map<String, PendingLink>)
+    private data class FlushBatch(
+        val usage: Map<UsageKey, Long>,
+        val failures: Map<FailureKey, Long>,
+        val links: Map<String, PendingLink>,
+    )
     private data class MutableUsageRow(
         val clientLabel: String,
         var bytes: Long,
         var isLinked: Boolean,
         val memberClientIds: LinkedHashSet<String>,
     )
+    private data class MutableFailureRow(val clientLabel: String, var count: Long)
 
     private companion object {
         private const val LINKS_TABLE = "traffic_client_links"
         private const val MAX_SESSION_LENGTH = 128
         private const val MAX_PEER_LENGTH = 256
         private const val MAX_DESTINATION_LENGTH = 512
+        private const val MAX_REASON_LENGTH = 64
         private const val MAX_CLIENT_ID_LENGTH = 128
         private const val MAX_LABEL_LENGTH = 80
         private const val MAX_PENDING_LINKS = 1024
+        private const val MAX_PENDING_FAILURES = 1024
         private const val MAX_PENDING_ROWS = 4096
         private const val MAX_OVERFLOW_SESSIONS = 64
         private const val MAX_PENDING_EXACT_ROWS = MAX_PENDING_ROWS - MAX_OVERFLOW_SESSIONS - 1
@@ -273,6 +389,14 @@ internal class TrafficHistory(context: Context) {
             bytes = CASE
                 WHEN traffic_daily.bytes > 9223372036854775807 - excluded.bytes THEN 9223372036854775807
                 ELSE traffic_daily.bytes + excluded.bytes
+            END"""
+        private const val FAILURE_UPSERT = """INSERT INTO traffic_failures(day, session_id, peer, client_id, destination, reason, count)
+            VALUES (?, ?, ?, ?, ?, ?, ?)
+            ON CONFLICT(day, session_id, peer, destination, reason) DO UPDATE SET
+            client_id = excluded.client_id,
+            count = CASE
+                WHEN traffic_failures.count > 9223372036854775807 - excluded.count THEN 9223372036854775807
+                ELSE traffic_failures.count + excluded.count
             END"""
 
         private fun saturatedAdd(left: Long, right: Long): Long =
@@ -328,12 +452,31 @@ private class TrafficDatabase(context: Context) : SQLiteOpenHelper(context, DATA
                 label TEXT NOT NULL
             )""".trimIndent(),
         )
+        createFailuresTable(db)
     }
 
-    override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) = Unit
+    override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
+        if (oldVersion < 2) createFailuresTable(db)
+    }
+
+    private fun createFailuresTable(db: SQLiteDatabase) {
+        db.execSQL(
+            """CREATE TABLE IF NOT EXISTS traffic_failures(
+                day TEXT NOT NULL,
+                session_id TEXT NOT NULL,
+                peer TEXT NOT NULL,
+                client_id TEXT NOT NULL,
+                destination TEXT NOT NULL,
+                reason TEXT NOT NULL,
+                count INTEGER NOT NULL CHECK(count >= 0),
+                PRIMARY KEY(day, session_id, peer, destination, reason)
+            )""".trimIndent(),
+        )
+        db.execSQL("CREATE INDEX IF NOT EXISTS traffic_failures_session_day ON traffic_failures(session_id, day)")
+    }
 
     private companion object {
         private const val DATABASE_NAME = "traffic-history.db"
-        private const val DATABASE_VERSION = 1
+        private const val DATABASE_VERSION = 2
     }
 }

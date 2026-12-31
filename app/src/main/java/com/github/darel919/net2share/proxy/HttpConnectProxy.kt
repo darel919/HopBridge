@@ -53,6 +53,7 @@ internal class HttpConnectProxy(
     private val requireVerification: Boolean = false,
     plainHttpForwardingEnabled: Boolean = false,
     private val onGuestBytes: (peer: String, destination: String, bytes: Int) -> Unit = { _, _, _ -> },
+    private val onFailedRequest: (peer: String, destination: String, reason: String) -> Unit = { _, _, _ -> },
 ) : AutoCloseable {
     private val access = PeerAccessController(requireGuestApproval)
     private val closed = AtomicBoolean(false)
@@ -70,11 +71,11 @@ internal class HttpConnectProxy(
     private val activePlainHttpRelays = ConcurrentHashMap<ProxyFlow, ActiveHttpRelay>()
     private val flowSchedulers = ProxyFlowSchedulers(MAX_STREAMS)
     private val handlerPool = ThreadPoolExecutor(
-        4,
-        4,
+        12,
+        12,
         0,
         TimeUnit.MILLISECONDS,
-        ArrayBlockingQueue(32),
+        ArrayBlockingQueue(128),
         namedThreadFactory("net2share-proxy-handler"),
         ThreadPoolExecutor.AbortPolicy(),
     )
@@ -88,11 +89,11 @@ internal class HttpConnectProxy(
         ThreadPoolExecutor.AbortPolicy(),
     )
     private val dnsPool = ThreadPoolExecutor(
-        2,
-        2,
+        8,
+        8,
         0,
         TimeUnit.MILLISECONDS,
-        ArrayBlockingQueue(16),
+        ArrayBlockingQueue(64),
         namedThreadFactory("net2share-proxy-dns"),
         ThreadPoolExecutor.AbortPolicy(),
     )
@@ -268,6 +269,7 @@ internal class HttpConnectProxy(
                 if (toInternet) bytesToInternet.addAndGet(count.toLong()) else bytesFromInternet.addAndGet(count.toLong())
             },
             onGuestBytes = onGuestBytes,
+            onFailedRequest = onFailedRequest,
             onByteLimit = ::triggerByteLimit,
             onClientComplete = ::releaseClient,
             onTunnelStarted = {
@@ -407,7 +409,7 @@ internal class HttpConnectProxy(
     }
 
     private companion object {
-        const val MAX_STREAMS = 32
+        const val MAX_STREAMS = 128
         const val VERIFICATION_MAX_AGE_NANOS = 60 * 1_000_000_000L
     }
 }

@@ -31,6 +31,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.github.darel919.net2share.usage.FailureRow
 import com.github.darel919.net2share.usage.TrafficHistoryAccess
 import com.github.darel919.net2share.usage.UsagePeriod
 import com.github.darel919.net2share.usage.UsageRow
@@ -47,6 +48,9 @@ internal fun TrafficHistoryPanel(sessionId: String?) {
     var expanded by rememberSaveable { mutableStateOf(false) }
     var period by rememberSaveable { mutableStateOf(UsagePeriod.Session) }
     var rows by remember(sessionId, period) { mutableStateOf(emptyList<UsageRow>()) }
+    var failureRows by remember(sessionId, period) { mutableStateOf(emptyList<FailureRow>()) }
+    var showFailures by rememberSaveable { mutableStateOf(false) }
+    var expandedFailureClientId by rememberSaveable(sessionId) { mutableStateOf<String?>(null) }
     var loaded by remember(sessionId, period) { mutableStateOf(false) }
     var loadFailed by remember(sessionId, period) { mutableStateOf(false) }
     var refreshAfterLink by remember { mutableStateOf(0) }
@@ -61,7 +65,11 @@ internal fun TrafficHistoryPanel(sessionId: String?) {
         if (!expanded) return@LaunchedEffect
         do {
             try {
-                rows = withContext(Dispatchers.IO) { history.rows(period, sessionId) }
+                val snapshot = withContext(Dispatchers.IO) {
+                    history.rows(period, sessionId) to history.failureRows(period, sessionId)
+                }
+                rows = snapshot.first
+                failureRows = snapshot.second
                 loaded = true
                 loadFailed = false
             } catch (failure: Exception) {
@@ -93,17 +101,23 @@ internal fun TrafficHistoryPanel(sessionId: String?) {
     }
 
     val devices = remember(rows) { buildDeviceUsage(rows) }
+    val failureDevices = remember(failureRows) { buildDeviceFailures(failureRows) }
     TrafficHistoryCard(
         context = context,
         expanded = expanded,
         period = period,
         devices = devices,
+        failureDevices = failureDevices,
+        showFailures = showFailures,
+        expandedFailureClientId = expandedFailureClientId,
         rowsLoaded = loaded,
         loadFailed = loadFailed,
         expandedClientId = expandedClientId,
         onExpandedChange = { expanded = it },
         onPeriodChange = { period = it },
         onExpandedClientChange = { expandedClientId = it },
+        onShowFailuresChange = { showFailures = it },
+        onExpandedFailureClientChange = { expandedFailureClientId = it },
         onNickname = {
             nicknameTarget = it
             nicknameText = if (it.isLinked) it.clientLabel.orEmpty() else ""
@@ -137,12 +151,17 @@ private fun TrafficHistoryCard(
     expanded: Boolean,
     period: UsagePeriod,
     devices: List<DeviceUsage>,
+    failureDevices: List<DeviceFailureUsage>,
+    showFailures: Boolean,
+    expandedFailureClientId: String?,
     rowsLoaded: Boolean,
     loadFailed: Boolean,
     expandedClientId: String?,
     onExpandedChange: (Boolean) -> Unit,
     onPeriodChange: (UsagePeriod) -> Unit,
     onExpandedClientChange: (String?) -> Unit,
+    onShowFailuresChange: (Boolean) -> Unit,
+    onExpandedFailureClientChange: (String?) -> Unit,
     onNickname: (DeviceUsage) -> Unit,
 ) {
     Card(modifier = Modifier.fillMaxWidth()) {
@@ -177,18 +196,44 @@ private fun TrafficHistoryCard(
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.error,
                     )
-                    devices.isEmpty() -> Text(
+                    devices.isEmpty() && failureDevices.isEmpty() -> Text(
                         "No traffic recorded for this period.",
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
-                    else -> TrafficDeviceList(
-                        context = context,
-                        devices = devices,
-                        expandedClientId = expandedClientId,
-                        onExpandedClientChange = onExpandedClientChange,
-                        onNickname = onNickname,
-                    )
+                    else -> {
+                        if (devices.isNotEmpty()) {
+                            TrafficDeviceList(
+                                context = context,
+                                devices = devices,
+                                expandedClientId = expandedClientId,
+                                onExpandedClientChange = onExpandedClientChange,
+                                onNickname = onNickname,
+                            )
+                        }
+                        if (failureDevices.isNotEmpty()) {
+                            val totalFailed = failureDevices.sumOf(DeviceFailureUsage::totalCount)
+                            HorizontalDivider()
+                            TextButton(onClick = { onShowFailuresChange(!showFailures) }) {
+                                Text(
+                                    if (showFailures) "Hide failed requests ($totalFailed)"
+                                    else "Show failed requests ($totalFailed)",
+                                )
+                            }
+                            if (showFailures) {
+                                Text(
+                                    "Apps that bypass the Wi-Fi proxy or use UDP won't appear here.",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                                FailedRequestsDeviceList(
+                                    devices = failureDevices,
+                                    expandedClientId = expandedFailureClientId,
+                                    onExpandedClientChange = onExpandedFailureClientChange,
+                                )
+                            }
+                        }
+                    }
                 }
             }
         }
@@ -373,6 +418,93 @@ private data class DeviceUsage(
 )
 
 private data class DestinationUsage(val label: String, val bytes: Long)
+
+private data class DeviceFailureUsage(
+    val clientId: String,
+    val clientLabel: String,
+    val totalCount: Long,
+    val entries: List<FailureEntry>,
+)
+
+private data class FailureEntry(val destination: String, val reason: String, val count: Long)
+
+@Composable
+private fun FailedRequestsDeviceList(
+    devices: List<DeviceFailureUsage>,
+    expandedClientId: String?,
+    onExpandedClientChange: (String?) -> Unit,
+) {
+    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        devices.forEachIndexed { index, device ->
+            val expanded = expandedClientId == device.clientId
+            Column {
+                TextButton(
+                    onClick = { onExpandedClientChange(if (expanded) null else device.clientId) },
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            (if (expanded) "▾ " else "▸ ") + device.clientLabel,
+                            modifier = Modifier.weight(1f),
+                            textAlign = TextAlign.Start,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.SemiBold,
+                        )
+                        Spacer(Modifier.padding(horizontal = 6.dp))
+                        Text(
+                            "${device.totalCount} failed",
+                            style = MaterialTheme.typography.titleSmall.copy(fontFeatureSettings = "tnum"),
+                            color = MaterialTheme.colorScheme.error,
+                        )
+                    }
+                }
+                if (expanded) {
+                    device.entries.forEachIndexed { entryIndex, entry ->
+                        val branch = if (entryIndex == device.entries.lastIndex) "└─ " else "├─ "
+                        Row(
+                            modifier = Modifier.fillMaxWidth().padding(start = 20.dp, bottom = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text(
+                                branch + entry.destination,
+                                modifier = Modifier.weight(1f),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                style = MaterialTheme.typography.bodyMedium,
+                            )
+                            Spacer(Modifier.padding(horizontal = 8.dp))
+                            Text(
+                                "${entry.reason} · ×${entry.count}",
+                                style = MaterialTheme.typography.bodySmall.copy(fontFeatureSettings = "tnum"),
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                    }
+                }
+            }
+            if (index < devices.lastIndex) HorizontalDivider()
+        }
+    }
+}
+
+private fun buildDeviceFailures(rows: List<FailureRow>): List<DeviceFailureUsage> =
+    rows.groupBy(FailureRow::clientId)
+        .map { (clientId, deviceRows) ->
+            val label = deviceRows.firstNotNullOfOrNull { it.clientLabel.trim().takeIf(String::isNotEmpty) } ?: "Device"
+            val entries = deviceRows
+                .map { FailureEntry(it.destination, it.reason, it.count.coerceAtLeast(0L)) }
+                .sortedWith(compareByDescending<FailureEntry> { it.count }.thenBy { it.destination }.thenBy { it.reason })
+            val total = entries.fold(0L) { acc, entry ->
+                if (Long.MAX_VALUE - acc < entry.count) Long.MAX_VALUE else acc + entry.count
+            }
+            DeviceFailureUsage(clientId, label, total, entries)
+        }
+        .sortedWith(compareByDescending<DeviceFailureUsage> { it.totalCount }.thenBy { it.clientLabel })
 
 private fun buildDeviceUsage(rows: List<UsageRow>): List<DeviceUsage> =
     rows.groupBy(UsageRow::clientId)

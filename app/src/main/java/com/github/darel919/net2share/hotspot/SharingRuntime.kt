@@ -32,6 +32,7 @@ internal class SharingRuntime(
     private val onEvent: (Long, ProxyEvent, String?) -> Unit,
     private val onSetupObservation: (Long) -> Unit,
     private val recordTraffic: (String, String, String, Int) -> Unit,
+    private val recordFailure: (String, String, String, String) -> Unit,
 ) : AutoCloseable {
     var usageSessionId: String = UUID.randomUUID().toString()
         private set
@@ -250,6 +251,7 @@ internal class SharingRuntime(
             outboundNetwork = AndroidOutboundNetwork(uplink.network),
             preferredPort = lastProxyPort ?: DEFAULT_PROXY_PORT,
             onGuestBytes = { peer, destination, bytes -> recordTraffic(trafficSession, peer, destination, bytes) },
+            onFailedRequest = { peer, destination, reason -> recordFailure(trafficSession, peer, destination, reason) },
             requireGuestApproval = requireGuestApproval,
             diagnostics = diagnostics,
             onEvent = { event -> callbackHandler.post { onEvent(callbackSessionId, event, eventMessage(event)) } },

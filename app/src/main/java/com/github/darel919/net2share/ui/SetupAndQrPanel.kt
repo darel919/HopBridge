@@ -103,7 +103,7 @@ private fun PlainHttpForwardingToggle(enabled: Boolean, onChange: (Boolean) -> U
                 if (enabled) {
                     "GET and HEAD only, to public sites on port 80. Requests and responses travel without TLS and can be read or changed in transit."
                 } else {
-                    "Off by default. HTTPS/TCP CONNECT on ports 443, 5060, and 8080 stays available."
+                    "Off by default. HTTPS and common public TCP CONNECT ports stay available."
                 },
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,

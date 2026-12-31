@@ -29,6 +29,7 @@ internal class ProxyRequestHandler(
     private val limitExhausted: () -> Boolean,
     private val onBytes: (Boolean, Int) -> Unit,
     private val onGuestBytes: (peer: String, destination: String, bytes: Int) -> Unit,
+    private val onFailedRequest: (peer: String, destination: String, reason: String) -> Unit,
     private val onByteLimit: () -> Unit,
     private val onClientComplete: (Socket) -> Unit,
     private val onTunnelStarted: () -> Unit,
@@ -61,6 +62,7 @@ internal class ProxyRequestHandler(
             if (PlainHttpRequestParser.isCandidate(headerBytes)) {
                 if (!isPlainHttpForwardingEnabled()) {
                     diagnostics.record("plain_http_disabled")
+                    recordFailure("HTTP request", "Plain HTTP off")
                     respond(client, 405, "Method Not Allowed", "Public HTTP forwarding is disabled by the owner.")
                     return
                 }
@@ -72,7 +74,8 @@ internal class ProxyRequestHandler(
                     }
                     is PlainHttpParseResult.Valid -> {
                         val request = parsed.request
-                        if (!authorizePeer()) return
+                        val destination = "${request.host}:${request.port}"
+                        if (!authorizePeer(destination)) return
                         accessAuthorized = true
                         outbound = connectToRequestDestination(request.host, request.port)
                         if (outbound == null) return
@@ -97,12 +100,14 @@ internal class ProxyRequestHandler(
                     }
                     is ConnectParseResult.Valid -> {
                         val request = parsed.request
+                        val destination = "${request.host}:${request.port}"
                         if (request.port !in ALLOWED_CONNECT_PORTS) {
                             diagnostics.record("destination_denied")
-                            respond(client, 403, "Forbidden", "Only public TCP CONNECT on ports 443, 5060, and 8080 is allowed.")
+                            recordFailure(destination, "Port blocked")
+                            respond(client, 403, "Forbidden", "Only allowed public TCP CONNECT ports are permitted.")
                             return
                         }
-                        if (!authorizePeer()) return
+                        if (!authorizePeer(destination)) return
                         accessAuthorized = true
                         outbound = connectToRequestDestination(request.host, request.port)
                         if (outbound == null) return
@@ -114,6 +119,7 @@ internal class ProxyRequestHandler(
                         tunnelStarted = startTunnel(client, clientInput, outbound, request.host, client.inetAddress)
                         if (!tunnelStarted) {
                             diagnostics.record("relay_capacity_rejected")
+                            recordFailure(destination, "Proxy busy")
                             respond(client, 503, "Service Unavailable", "The proxy is busy.")
                         }
                         outbound = null
@@ -148,19 +154,21 @@ internal class ProxyRequestHandler(
         }
     }
 
-    private fun authorizePeer(): Boolean = when (access.authorize(client.inetAddress)) {
+    private fun authorizePeer(destination: String): Boolean = when (access.authorize(client.inetAddress)) {
         PeerAccessDecision.Allowed -> {
             diagnostics.record("guest_request_allowed")
             true
         }
         PeerAccessDecision.PendingApproval -> {
             diagnostics.record("approval_required")
+            recordFailure(destination, "Needs approval")
             onEvent(ProxyEvent.AccessChanged)
             respond(client, 503, "Service Unavailable", "Ask the host to approve this guest network address, then retry.")
             false
         }
         PeerAccessDecision.PeerNotAllowed -> {
             diagnostics.record("guest_not_allowed")
+            recordFailure(destination, "Another guest active")
             respond(client, 403, "Forbidden", "This session is waiting for or serving another guest address.")
             false
         }
@@ -171,33 +179,39 @@ internal class ProxyRequestHandler(
     }
 
     private fun connectToRequestDestination(host: String, port: Int): Socket? {
-        val destinations = resolveAllowedDestinations(host) ?: return null
+        val destination = "$host:$port"
+        val destinations = resolveAllowedDestinations(host, port) ?: return null
         val connection = connectToDestination(destinations, port)
         val socket = connection.socket
         if (socket != null) return socket
         diagnostics.record("upstream_failure")
         if (connection.timedOut) {
+            recordFailure(destination, "Connect timeout")
             respond(client, 504, "Gateway Timeout", "The upstream connection timed out.")
         } else {
+            recordFailure(destination, "Connect failed")
             respond(client, 502, "Bad Gateway", "The upstream connection failed.")
         }
         return null
     }
 
-    private fun resolveAllowedDestinations(host: String): List<InetAddress>? = when (val resolution = resolveDestinations(host)) {
+    private fun resolveAllowedDestinations(host: String, port: Int): List<InetAddress>? = when (val resolution = resolveDestinations(host)) {
         is DestinationResolution.Allowed -> resolution.addresses
         DestinationResolution.Blocked -> {
             diagnostics.record("destination_denied")
+            recordFailure("$host:$port", "Destination blocked")
             respond(client, 403, "Forbidden", "This destination is not allowed.")
             null
         }
         DestinationResolution.TimedOut -> {
             diagnostics.record("request_timeout")
+            recordFailure("$host:$port", "DNS timeout")
             respond(client, 504, "Gateway Timeout", "Destination lookup timed out.")
             null
         }
         DestinationResolution.Failed -> {
             diagnostics.record("upstream_failure")
+            recordFailure("$host:$port", "DNS failed")
             respond(client, 502, "Bad Gateway", "Destination lookup failed.")
             null
         }
@@ -341,6 +355,10 @@ internal class ProxyRequestHandler(
         onGuestBytes(guestAddress, destination, count)
     }
 
+    private fun recordFailure(destination: String, reason: String) {
+        onFailedRequest(guestAddress, destination, reason)
+    }
+
     private fun respond(
         socket: Socket,
         status: Int,
@@ -390,7 +408,9 @@ internal class ProxyRequestHandler(
     private companion object {
         const val HEADER_TIMEOUT_MILLIS = 10_000
         const val CONNECT_TIMEOUT_MILLIS = 10_000
-        val ALLOWED_CONNECT_PORTS = setOf(443, 5060, 8080)
+        val ALLOWED_CONNECT_PORTS = setOf(
+            80, 443, 465, 587, 993, 995, 3478, 5060, 5222, 5223, 5228, 5349, 8080, 8443, 8883,
+        )
         const val DNS_TIMEOUT_MILLIS = 10_000
         const val MAX_DNS_ADDRESSES = 16
         const val SOCKET_READ_TIMEOUT_MILLIS = 30_000

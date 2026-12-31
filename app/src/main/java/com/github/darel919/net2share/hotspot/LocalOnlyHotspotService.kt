@@ -66,6 +66,7 @@ class LocalOnlyHotspotService : Service() {
             mainHandler,
             ::onSnapshotChanged,
             trafficHistory::record,
+            trafficHistory::recordFailure,
         )
         val interrupted = getSharedPreferences(PREFERENCES, Context.MODE_PRIVATE).getBoolean(KEY_UNCLEAN_EXIT, false)
         if (interrupted) {

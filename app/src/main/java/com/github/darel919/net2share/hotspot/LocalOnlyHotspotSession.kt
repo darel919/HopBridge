@@ -18,6 +18,7 @@ internal class LocalOnlyHotspotSession(
     private val callbackHandler: Handler,
     private val onSnapshot: (HotspotSnapshot) -> Unit,
     recordTraffic: (String, String, String, Int) -> Unit,
+    recordFailure: (String, String, String, String) -> Unit,
 ) {
     private val diagnostics = ProxyDiagnostics(SystemClock::elapsedRealtime)
     private val runtime = SharingRuntime(
@@ -27,6 +28,7 @@ internal class LocalOnlyHotspotSession(
         ::onRuntimeEvent,
         ::onSetupObservation,
         recordTraffic,
+        recordFailure,
     )
     private val bandwidthRateCalculator = BandwidthRateCalculator()
     private val epoch = SessionEpoch()
