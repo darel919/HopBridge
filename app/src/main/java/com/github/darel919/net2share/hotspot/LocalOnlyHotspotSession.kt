@@ -17,6 +17,7 @@ internal class LocalOnlyHotspotSession(
     private val connectivityManager: ConnectivityManager,
     private val callbackHandler: Handler,
     private val onSnapshot: (HotspotSnapshot) -> Unit,
+    recordTraffic: (String, String, String, Int) -> Unit,
 ) {
     private val diagnostics = ProxyDiagnostics(SystemClock::elapsedRealtime)
     private val runtime = SharingRuntime(
@@ -25,6 +26,7 @@ internal class LocalOnlyHotspotSession(
         diagnostics,
         ::onRuntimeEvent,
         ::onSetupObservation,
+        recordTraffic,
     )
     private val bandwidthRateCalculator = BandwidthRateCalculator()
     private val epoch = SessionEpoch()
@@ -40,6 +42,7 @@ internal class LocalOnlyHotspotSession(
     private var runtimeReady: RuntimeReady? = null
     private var uplink: UplinkSelection? = null
     private var sessionByteLimit: Long? = null
+    private var listenerRecoveryAttempted = false
     private var retryAttempt = 0
     private var retryTask: Runnable? = null
     private val cleanupObserver = SessionCleanupObserver(callbackHandler, adapter::hasOwnedResources)
@@ -93,6 +96,7 @@ internal class LocalOnlyHotspotSession(
             publishPreflightFailure(sessionId, prerequisiteMessage)
             return
         }
+        listenerRecoveryAttempted = false
         val startupContext = collectStartupContext(sessionId, settings, allowMetered) ?: return
         diagnostics.clear()
         startupOptions = StartupOptions(
@@ -458,6 +462,7 @@ internal class LocalOnlyHotspotSession(
         publishIfCurrent(
             sessionId,
             HotspotSnapshot.Paused(
+                usageSessionId = runtime.usageSessionId,
                 sessionId = sessionId,
                 ssid = checkNotNull(sessionSsid),
                 passphrase = checkNotNull(sessionPassphrase),
@@ -489,6 +494,7 @@ internal class LocalOnlyHotspotSession(
         when (event) {
             ProxyEvent.AccessChanged -> refresh()
             ProxyEvent.TunnelStarted -> refresh()
+            ProxyEvent.ListenerFailed -> recoverListener(sessionId, message)
             ProxyEvent.HotspotInterfaceLost -> pause(message ?: "The hotspot interface changed or disappeared.")
             ProxyEvent.ByteLimitReached -> pause("Session data limit reached.")
             ProxyEvent.ExternalObservationChanged -> refresh()
@@ -498,9 +504,33 @@ internal class LocalOnlyHotspotSession(
                 if (event.wifiAssociationLost) {
                     fail(sessionId, message ?: event.reason)
                 } else {
+                    val wasActive = currentSnapshot is HotspotSnapshot.Active
                     pause(message ?: event.reason)
+                    if (wasActive) scheduleUpstreamRecovery(sessionId)
                 }
             }
+        }
+    }
+
+    private fun recoverListener(sessionId: Long, message: String?) {
+        if (currentSnapshot !is HotspotSnapshot.Active) return
+        pause(message ?: "The proxy listener stopped accepting connections.")
+        if (listenerRecoveryAttempted || !runtime.isBindingOwned()) return
+        listenerRecoveryAttempted = true
+        scheduleUpstreamRecovery(sessionId)
+    }
+
+    private fun scheduleUpstreamRecovery(sessionId: Long) {
+        callbackHandler.postDelayed({ recoverUpstream(sessionId, remainingRetries = 10) }, 500L)
+    }
+
+    private fun recoverUpstream(sessionId: Long, remainingRetries: Int) {
+        if (!epoch.isCurrent(sessionId) || currentSnapshot !is HotspotSnapshot.Paused) return
+        val check = UplinkSelector.current(connectivityManager)
+        if (check is UplinkCheck.Ready) {
+            resume(startupOptions?.allowMetered == true)
+        } else if (remainingRetries > 0) {
+            callbackHandler.postDelayed({ recoverUpstream(sessionId, remainingRetries - 1) }, 1_000L)
         }
     }
 
@@ -526,6 +556,7 @@ internal class LocalOnlyHotspotSession(
         publishIfCurrent(
             epoch.current(),
             HotspotSnapshot.Paused(
+                usageSessionId = runtime.usageSessionId,
                 sessionId = active.sessionId,
                 ssid = active.ssid,
                 passphrase = active.passphrase,
@@ -584,6 +615,7 @@ internal class LocalOnlyHotspotSession(
             sessionId,
             HotspotSnapshot.Active(
                 sessionId = existingSessionId,
+                usageSessionId = runtime.usageSessionId,
                 ssid = checkNotNull(sessionSsid),
                 passphrase = checkNotNull(sessionPassphrase),
                 accessMode = startupOptions?.accessMode ?: HotspotAccessMode.LocalHotspot,

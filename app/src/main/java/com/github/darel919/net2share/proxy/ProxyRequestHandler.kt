@@ -28,6 +28,7 @@ internal class ProxyRequestHandler(
     private val reserveBytes: (Int) -> Int,
     private val limitExhausted: () -> Boolean,
     private val onBytes: (Boolean, Int) -> Unit,
+    private val onGuestBytes: (peer: String, destination: String, bytes: Int) -> Unit,
     private val onByteLimit: () -> Unit,
     private val onClientComplete: (Socket) -> Unit,
     private val onTunnelStarted: () -> Unit,
@@ -35,6 +36,8 @@ internal class ProxyRequestHandler(
     private val onHttpRequestStarted: (ProxyFlow, Socket, Socket) -> Boolean,
     private val onHttpRequestComplete: (ProxyFlow, Socket, Socket, InetAddress, Boolean) -> Unit,
 ) {
+    private val guestAddress = client.inetAddress?.hostAddress.orEmpty()
+
     fun handle() {
         var outbound: Socket? = null
         var relayFlow: ProxyFlow? = null
@@ -94,9 +97,9 @@ internal class ProxyRequestHandler(
                     }
                     is ConnectParseResult.Valid -> {
                         val request = parsed.request
-                        if (request.port != 443) {
+                        if (request.port !in ALLOWED_CONNECT_PORTS) {
                             diagnostics.record("destination_denied")
-                            respond(client, 403, "Forbidden", "Only public HTTPS on port 443 is allowed.")
+                            respond(client, 403, "Forbidden", "Only public TCP CONNECT on ports 443, 5060, and 8080 is allowed.")
                             return
                         }
                         if (!authorizePeer()) return
@@ -108,7 +111,7 @@ internal class ProxyRequestHandler(
                         client.getOutputStream().write(CONNECT_ESTABLISHED)
                         client.getOutputStream().flush()
                         onTunnelStarted()
-                        tunnelStarted = startTunnel(client, clientInput, outbound, client.inetAddress)
+                        tunnelStarted = startTunnel(client, clientInput, outbound, request.host, client.inetAddress)
                         if (!tunnelStarted) {
                             diagnostics.record("relay_capacity_rejected")
                             respond(client, 503, "Service Unavailable", "The proxy is busy.")
@@ -207,7 +210,8 @@ internal class ProxyRequestHandler(
     ): Boolean {
         if (!isTrafficAllowed() || !isPlainHttpForwardingEnabled()) return false
         val requestBytes = request.toUpstreamBytes()
-        if (!forwardPlainHttpRequest(requestBytes, upstream, flow)) return false
+        val accountBytes = byteAccountant(request.host)
+        if (!forwardPlainHttpRequest(requestBytes, upstream, flow, accountBytes)) return false
         ProxyHttpResponseRelay(
             client = client,
             upstream = upstream,
@@ -219,7 +223,7 @@ internal class ProxyRequestHandler(
             isTrafficAllowed = isTrafficAllowed,
             reserveBytes = reserveBytes,
             limitExhausted = limitExhausted,
-            onBytes = onBytes,
+            onBytes = accountBytes,
             onByteLimit = onByteLimit,
             diagnostics = diagnostics,
             onComplete = { onHttpRequestComplete(flow, client, upstream, client.inetAddress, false) },
@@ -227,7 +231,12 @@ internal class ProxyRequestHandler(
         return true
     }
 
-    private fun forwardPlainHttpRequest(bytes: ByteArray, upstream: Socket, flow: ProxyFlow): Boolean {
+    private fun forwardPlainHttpRequest(
+        bytes: ByteArray,
+        upstream: Socket,
+        flow: ProxyFlow,
+        accountBytes: (Boolean, Int) -> Unit,
+    ): Boolean {
         if (!isTrafficAllowed() || !isPlainHttpForwardingEnabled()) return false
         val reserved = reserveBytes(bytes.size)
         if (reserved < bytes.size) {
@@ -241,7 +250,7 @@ internal class ProxyRequestHandler(
             if (!isTrafficAllowed() || !isPlainHttpForwardingEnabled()) return false
             val length = minOf(RESPONSE_BUFFER_SIZE, bytes.size - offset)
             if (!flowSchedulers.writeToInternet(flow, output, bytes, offset, length)) return false
-            onBytes(true, length)
+            accountBytes(true, length)
             offset += length
         }
         if (limitExhausted()) {
@@ -309,6 +318,7 @@ internal class ProxyRequestHandler(
         client: Socket,
         clientInput: BufferedInputStream,
         outbound: Socket,
+        destination: String,
         peerAddress: InetAddress,
     ): Boolean {
         ProxyTunnelRelay(
@@ -319,11 +329,16 @@ internal class ProxyRequestHandler(
             flowSchedulers = flowSchedulers,
             reserveBytes = reserveBytes,
             limitExhausted = limitExhausted,
-            onBytes = onBytes,
+            onBytes = byteAccountant(destination),
             onByteLimit = onByteLimit,
             onComplete = { onTunnelComplete(client, outbound, peerAddress) },
         ).start()
         return true
+    }
+
+    private fun byteAccountant(destination: String): (Boolean, Int) -> Unit = { toInternet, count ->
+        onBytes(toInternet, count)
+        onGuestBytes(guestAddress, destination, count)
     }
 
     private fun respond(
@@ -375,6 +390,7 @@ internal class ProxyRequestHandler(
     private companion object {
         const val HEADER_TIMEOUT_MILLIS = 10_000
         const val CONNECT_TIMEOUT_MILLIS = 10_000
+        val ALLOWED_CONNECT_PORTS = setOf(443, 5060, 8080)
         const val DNS_TIMEOUT_MILLIS = 10_000
         const val MAX_DNS_ADDRESSES = 16
         const val SOCKET_READ_TIMEOUT_MILLIS = 30_000

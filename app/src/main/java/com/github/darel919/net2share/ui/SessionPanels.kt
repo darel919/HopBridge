@@ -69,7 +69,7 @@ internal fun SessionMetricsPanel(snapshot: HotspotSnapshot.Active) {
                 Text(formatElapsed(snapshot.elapsedMillis), style = MaterialTheme.typography.labelLarge)
             }
             BoxWithConstraints(Modifier.fillMaxWidth()) {
-                val compact = maxWidth < 460.dp || LocalDensity.current.fontScale >= 1.3f
+                val compact = maxWidth < 540.dp || LocalDensity.current.fontScale >= 1.3f
                 val upload: @Composable () -> Unit = {
                     TrafficDirectionCard(
                         title = "↑ To internet",
@@ -90,6 +90,7 @@ internal fun SessionMetricsPanel(snapshot: HotspotSnapshot.Active) {
                     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                         upload()
                         download()
+                        TrafficDirectionCard("Total moved", formatBytes(totalBytes), null, Modifier.fillMaxWidth())
                     }
                 } else {
                     Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -105,13 +106,11 @@ internal fun SessionMetricsPanel(snapshot: HotspotSnapshot.Active) {
                             total = formatBytes(snapshot.bytesFromInternet),
                             modifier = Modifier.weight(1f),
                         )
+                        TrafficDirectionCard("Total moved", formatBytes(totalBytes), null, Modifier.weight(1f))
                     }
                 }
             }
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                TrafficFootnote("Total moved", formatBytes(totalBytes))
-                TrafficFootnote("HTTPS streams", snapshot.activeStreams.toString())
-            }
+            TrafficFootnote("HTTPS streams", snapshot.activeStreams.toString())
             if (snapshot.byteLimit != null) {
                 val fraction = (totalBytes.toDouble() / snapshot.byteLimit.toDouble()).toFloat().coerceIn(0f, 1f)
                 androidx.compose.material3.LinearProgressIndicator(progress = { fraction }, modifier = Modifier.fillMaxWidth())
@@ -230,7 +229,7 @@ internal fun DetailLine(label: String, value: String) {
 }
 
 @Composable
-private fun TrafficDirectionCard(title: String, rate: String, total: String, modifier: Modifier = Modifier) {
+private fun TrafficDirectionCard(title: String, rate: String, total: String?, modifier: Modifier = Modifier) {
     Card(
         modifier = modifier,
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
@@ -238,7 +237,9 @@ private fun TrafficDirectionCard(title: String, rate: String, total: String, mod
         Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Text(title, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
             Text(rate, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
-            Text("$total total", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            if (total != null) {
+                Text("$total total", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
         }
     }
 }

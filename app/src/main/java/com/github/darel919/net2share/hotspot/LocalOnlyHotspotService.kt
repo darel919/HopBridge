@@ -19,16 +19,23 @@ import android.os.Handler
 import android.os.IBinder
 import android.os.Looper
 import android.os.PowerManager
+import android.os.SystemClock
+import android.text.format.Formatter
 import android.util.Log
 import com.github.darel919.net2share.MainActivity
 import com.github.darel919.net2share.R
 import com.github.darel919.net2share.update.UpdateOperationGate
+import com.github.darel919.net2share.usage.TrafficHistoryAccess
 import java.util.concurrent.Executor
+import java.util.concurrent.Executors
 
 class LocalOnlyHotspotService : Service() {
     private val binder = HotspotBinder()
     private val observers = linkedSetOf<HotspotSnapshotObserver>()
     private val mainHandler = Handler(Looper.getMainLooper())
+    private val historyExecutor = Executors.newSingleThreadExecutor()
+    private var lastHistoryFlush = 0L
+    private val trafficHistory by lazy { TrafficHistoryAccess.get(this) }
     private val refreshTask = Runnable { refreshSession() }
     private val wakeLeaseRenewal = Runnable { renewWakeLease() }
     private lateinit var session: LocalOnlyHotspotSession
@@ -58,6 +65,7 @@ class LocalOnlyHotspotService : Service() {
             connectivityManager,
             mainHandler,
             ::onSnapshotChanged,
+            trafficHistory::record,
         )
         val interrupted = getSharedPreferences(PREFERENCES, Context.MODE_PRIVATE).getBoolean(KEY_UNCLEAN_EXIT, false)
         if (interrupted) {
@@ -150,6 +158,8 @@ class LocalOnlyHotspotService : Service() {
                 setUncleanExit(false)
             }
         }
+        historyExecutor.execute(::flushTrafficHistory)
+        historyExecutor.shutdown()
         super.onDestroy()
     }
 
@@ -221,7 +231,9 @@ class LocalOnlyHotspotService : Service() {
             mainHandler.post { onSnapshotChanged(snapshot) }
             return
         }
+        val wasActive = publishedSnapshot is HotspotSnapshot.Active
         publishedSnapshot = snapshot
+        if (wasActive && snapshot !is HotspotSnapshot.Active) scheduleHistoryFlush()
         UpdateOperationGate.publishSessionSnapshot(this, snapshot)
         observers.toList().forEach { it(snapshot) }
         if (snapshot is HotspotSnapshot.Active) {
@@ -254,7 +266,23 @@ class LocalOnlyHotspotService : Service() {
     private fun refreshSession() {
         if (publishedSnapshot is HotspotSnapshot.Active) {
             session.refresh(sampleBandwidth = true)
+            val now = SystemClock.elapsedRealtime()
+            if (now - lastHistoryFlush >= 5_000L) {
+                lastHistoryFlush = now
+                scheduleHistoryFlush()
+            }
         }
+    }
+
+    private fun scheduleHistoryFlush() {
+        if (!historyExecutor.isShutdown) {
+            runCatching { historyExecutor.execute(::flushTrafficHistory) }
+        }
+    }
+
+    private fun flushTrafficHistory() {
+        runCatching { trafficHistory.flush() }
+            .onFailure { Log.w("net2share", "Could not save traffic history", it) }
     }
 
     private fun buildNotification(snapshot: HotspotSnapshot): Notification {
@@ -293,15 +321,33 @@ class LocalOnlyHotspotService : Service() {
             is HotspotSnapshot.Failed -> snapshot.message
             is HotspotSnapshot.Finished -> "Sharing is off"
         }
+        val traffic = (snapshot as? HotspotSnapshot.Active)?.let(::notificationTraffic)
         return Notification.Builder(this, NOTIFICATION_CHANNEL_ID)
             .setSmallIcon(R.drawable.ic_notification)
             .setContentTitle(getString(R.string.app_name))
-            .setContentText(text.take(150))
+            .setContentText(traffic ?: text.take(150))
+            .setOnlyAlertOnce(true)
+            .apply {
+                if (traffic != null) {
+                    setStyle(Notification.BigTextStyle().bigText("$traffic\n$text"))
+                }
+            }
             .setContentIntent(openIntent)
             .setCategory(Notification.CATEGORY_SERVICE)
             .setOngoing(snapshot != HotspotSnapshot.Idle && snapshot !is HotspotSnapshot.Finished)
             .addAction(0, getString(R.string.notification_stop), stopIntent)
             .build()
+    }
+
+    private fun notificationTraffic(snapshot: HotspotSnapshot.Active): String {
+        val uploaded = snapshot.bytesToInternet.coerceAtLeast(0L)
+        val downloaded = snapshot.bytesFromInternet.coerceAtLeast(0L)
+        val total = uploaded + downloaded.coerceAtMost(Long.MAX_VALUE - uploaded)
+        val moved = Formatter.formatShortFileSize(this, total)
+        val down = Formatter.formatShortFileSize(this, snapshot.downloadBytesPerSecond.toLong().coerceAtLeast(0L))
+        val up = Formatter.formatShortFileSize(this, snapshot.uploadBytesPerSecond.toLong().coerceAtLeast(0L))
+        val limitWarning = if (snapshot.byteLimit != null && total.toDouble() >= snapshot.byteLimit.toDouble() * 0.8) " · Near limit" else ""
+        return "$moved total · ↓ $down/s · ↑ $up/s$limitWarning"
     }
 
     private fun ensureWakeLease(): Boolean {

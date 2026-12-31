@@ -3,6 +3,7 @@ package com.github.darel919.net2share.hotspot
 import android.net.ConnectivityManager
 import android.net.Network
 import android.os.Handler
+import java.util.UUID
 import com.github.darel919.net2share.proxy.AndroidOutboundNetwork
 import com.github.darel919.net2share.proxy.DEFAULT_PROXY_PORT
 import com.github.darel919.net2share.proxy.ExternalProbeResult
@@ -30,7 +31,11 @@ internal class SharingRuntime(
     private val diagnostics: ProxyDiagnostics,
     private val onEvent: (Long, ProxyEvent, String?) -> Unit,
     private val onSetupObservation: (Long) -> Unit,
+    private val recordTraffic: (String, String, String, Int) -> Unit,
 ) : AutoCloseable {
+    var usageSessionId: String = UUID.randomUUID().toString()
+        private set
+
     @Volatile private var sessionId = 0L
     private var binding: HotspotInterfaceBinding? = null
     private var localAddresses: Set<java.net.InetAddress> = emptySet()
@@ -208,6 +213,7 @@ internal class SharingRuntime(
     fun isBindingOwned(): Boolean = binding?.stillOwned() == true
 
     override fun close() {
+        usageSessionId = UUID.randomUUID().toString()
         pause()
         localSetupRuntime.close()
         lastProxyPort = null
@@ -237,10 +243,13 @@ internal class SharingRuntime(
             return Result.failure(IllegalStateException("Session data limit reached. Stop and start a new session to reset it."))
         }
         val callbackSessionId = sessionId
+        val trafficSession = usageSessionId
         val nextProxy = HttpConnectProxy(
             binding = currentBinding,
             localAddresses = localAddresses,
             outboundNetwork = AndroidOutboundNetwork(uplink.network),
+            preferredPort = lastProxyPort ?: DEFAULT_PROXY_PORT,
+            onGuestBytes = { peer, destination, bytes -> recordTraffic(trafficSession, peer, destination, bytes) },
             requireGuestApproval = requireGuestApproval,
             diagnostics = diagnostics,
             onEvent = { event -> callbackHandler.post { onEvent(callbackSessionId, event, eventMessage(event)) } },
@@ -365,6 +374,7 @@ internal class SharingRuntime(
     private fun eventMessage(event: ProxyEvent): String? = when (event) {
         ProxyEvent.AccessChanged -> null
         ProxyEvent.TunnelStarted -> null
+        ProxyEvent.ListenerFailed -> "The proxy listener stopped accepting connections."
         ProxyEvent.HotspotInterfaceLost -> "The hotspot interface changed or disappeared."
         ProxyEvent.ByteLimitReached -> "Session data limit reached."
         ProxyEvent.ExternalObservationChanged -> null

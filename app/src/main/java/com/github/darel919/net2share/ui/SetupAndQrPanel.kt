@@ -53,7 +53,12 @@ internal fun SetupAndQrPanel(
             )
             SetupAvailability(snapshot, setupAddressChanged)
             SessionQrSection(snapshot, setupUrl)
-            snapshot.setup.pacUrl?.let { CopyButton("Copy PAC URL", "PAC URL", it, copyText) }
+            GuestWifiDetails(snapshot)
+            snapshot.setup.pacUrl?.let { pacUrl ->
+                Text("Automatic proxy URL", style = MaterialTheme.typography.titleSmall)
+                SelectionContainer { Text(pacUrl, style = MaterialTheme.typography.bodyMedium) }
+                CopyButton("Copy PAC URL", "PAC URL", pacUrl, copyText)
+            }
             PacToggle(snapshot.setup.pacEnabled, onPacEnabledChange)
             PlainHttpForwardingToggle(
                 snapshot.setup.plainHttpForwardingEnabled,
@@ -64,6 +69,22 @@ internal fun SetupAndQrPanel(
                 Text(if (showObservations) "Hide setup activity" else "Show setup activity")
             }
             if (showObservations) SetupObservations(snapshot, observations)
+        }
+    }
+}
+
+@Composable
+private fun GuestWifiDetails(snapshot: HotspotSnapshot.Active) {
+    var expanded by remember(snapshot.sessionId) { mutableStateOf(false) }
+    TextButton(onClick = { expanded = !expanded }) {
+        Text(if (expanded) "Hide Wi-Fi name and password" else "Show Wi-Fi name and password")
+    }
+    if (expanded) {
+        SelectionContainer {
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                DetailLine("Network name", snapshot.ssid)
+                DetailLine("Wi-Fi password", snapshot.passphrase)
+            }
         }
     }
 }
@@ -82,7 +103,7 @@ private fun PlainHttpForwardingToggle(enabled: Boolean, onChange: (Boolean) -> U
                 if (enabled) {
                     "GET and HEAD only, to public sites on port 80. Requests and responses travel without TLS and can be read or changed in transit."
                 } else {
-                    "Off by default. HTTPS CONNECT on port 443 stays available."
+                    "Off by default. HTTPS/TCP CONNECT on ports 443, 5060, and 8080 stays available."
                 },
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,

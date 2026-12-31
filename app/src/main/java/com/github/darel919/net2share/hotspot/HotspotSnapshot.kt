@@ -38,6 +38,7 @@ internal sealed interface HotspotSnapshot {
         val upstreamCostUnknown: Boolean,
         val diagnostics: ProxyDiagnosticSnapshot,
         val setup: SetupServiceStatus,
+        val usageSessionId: String? = null,
     ) : HotspotSnapshot {
         val hasExchangedBytes: Boolean
             get() = bytesToInternet > 0L || bytesFromInternet > 0L
@@ -68,6 +69,7 @@ internal sealed interface HotspotSnapshot {
         val elapsedMillis: Long,
         val diagnostics: ProxyDiagnosticSnapshot,
         val setup: SetupServiceStatus,
+        val usageSessionId: String? = null,
     ) : HotspotSnapshot {
         override fun toString(): String = "Paused(<redacted>)"
     }

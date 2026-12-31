@@ -22,6 +22,7 @@ internal const val DEFAULT_PROXY_PORT = 8080
 internal sealed interface ProxyEvent {
     data object AccessChanged : ProxyEvent
     data object TunnelStarted : ProxyEvent
+    data object ListenerFailed : ProxyEvent
     data object HotspotInterfaceLost : ProxyEvent
     data object ByteLimitReached : ProxyEvent
     data object ExternalObservationChanged : ProxyEvent
@@ -51,6 +52,7 @@ internal class HttpConnectProxy(
     private val byteLimit: Long? = null,
     private val requireVerification: Boolean = false,
     plainHttpForwardingEnabled: Boolean = false,
+    private val onGuestBytes: (peer: String, destination: String, bytes: Int) -> Unit = { _, _, _ -> },
 ) : AutoCloseable {
     private val access = PeerAccessController(requireGuestApproval)
     private val closed = AtomicBoolean(false)
@@ -187,7 +189,7 @@ internal class HttpConnectProxy(
     }
 
     private fun newBoundSocket(port: Int): ServerSocket = ServerSocket().apply {
-        reuseAddress = false
+        reuseAddress = true
         bind(InetSocketAddress(binding.address, port), MAX_STREAMS)
     }
 
@@ -196,7 +198,11 @@ internal class HttpConnectProxy(
             val client = try {
                 listener?.accept() ?: return
             } catch (failure: IOException) {
-                if (!closed.get() && !trafficStopped.get()) diagnostics.record("listener_error")
+                if (!closed.get() && !trafficStopped.get()) {
+                    diagnostics.record("listener_error")
+                    stopForwarding()
+                    onEvent(ProxyEvent.ListenerFailed)
+                }
                 return
             }
             if (closed.get() || trafficStopped.get()) {
@@ -261,6 +267,7 @@ internal class HttpConnectProxy(
             onBytes = { toInternet, count ->
                 if (toInternet) bytesToInternet.addAndGet(count.toLong()) else bytesFromInternet.addAndGet(count.toLong())
             },
+            onGuestBytes = onGuestBytes,
             onByteLimit = ::triggerByteLimit,
             onClientComplete = ::releaseClient,
             onTunnelStarted = {

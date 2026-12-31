@@ -107,7 +107,7 @@ internal class LocalSetupRuntime(
         val nextState = SetupSessionState(initial, SystemClock::elapsedRealtime)
         val healthy = runCatching {
             nextServer.start(nextState)
-            nextServer.healthCheck()
+            nextServer.isReady()
         }.getOrDefault(false)
         if (!healthy) {
             nextServer.close()

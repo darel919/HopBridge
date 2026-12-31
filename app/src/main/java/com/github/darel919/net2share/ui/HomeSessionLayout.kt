@@ -115,6 +115,7 @@ private fun HomeSessionContent(
                 snapshot is HotspotSnapshot.Idle -> HotspotSettingsSummary(hotspotSettings, customizationAvailability, onSettings)
                 snapshot == HotspotSnapshot.Starting -> Unit
             }
+            TrafficHistoryPanel(active?.usageSessionId ?: paused?.usageSessionId)
         }
     }
 }
@@ -136,14 +137,12 @@ private fun ActiveSessionContent(
                 SessionMetricsPanel(active)
             }
             Column(Modifier.weight(1.15f), verticalArrangement = Arrangement.spacedBy(18.dp)) {
-                HotspotReservationCard(active.ssid, active.passphrase, active.accessMode)
                 SetupAndQrPanel(active, setupAddressChanged, onPacEnabledChange, onPlainHttpForwardingEnabledChange)
             }
         }
     } else {
         Column(verticalArrangement = Arrangement.spacedBy(18.dp)) {
             if (active.approvalPending) ApprovalPanel(active.approvalAgeMillis, onApprove, onReject)
-            HotspotReservationCard(active.ssid, active.passphrase, active.accessMode)
             SetupAndQrPanel(active, setupAddressChanged, onPacEnabledChange, onPlainHttpForwardingEnabledChange)
             SessionMetricsPanel(active)
         }

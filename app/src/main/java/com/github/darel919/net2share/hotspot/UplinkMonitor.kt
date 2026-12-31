@@ -81,8 +81,7 @@ internal class DefaultUplinkMonitor(
 
         override fun onLost(network: Network) {
             if (network == selectedNetwork) {
-                val wifiLost = network in requiredWifiNetworks ||
-                    requiredWifiNetworks.isNotEmpty() && !wifiAssociationPresent()
+                val wifiLost = requiredWifiNetworks.isNotEmpty() && !wifiAssociationPresent()
                 reportChange(
                     if (wifiLost) {
                         "The Wi-Fi connection used by this upstream was lost. The hotspot will be released."
