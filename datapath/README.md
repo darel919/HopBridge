@@ -1,6 +1,6 @@
-# net2share datapath
+# HopBridge datapath
 
-Userspace transport core for the experimental Shizuku transparent-tethering backend (see `../Net2Share-Shizuku-Implementation-PRD.md`).
+Userspace transport core for the experimental Shizuku transparent-tethering backend (see `../HopBridge-Shizuku-Implementation-PRD.md`).
 
 ## Layout
 

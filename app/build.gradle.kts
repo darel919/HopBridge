@@ -6,8 +6,8 @@ plugins {
 }
 
 tasks.withType<Test>().configureEach {
-    providers.gradleProperty("net2sharePacFixture").orNull?.let { outputPath ->
-        systemProperty("net2share.pacFixture", outputPath)
+    providers.gradleProperty("hopbridgePacFixture").orNull?.let { outputPath ->
+        systemProperty("hopbridge.pacFixture", outputPath)
     }
 }
 
@@ -21,13 +21,13 @@ val releaseKeyAlias = providers.environmentVariable("ANDROID_SIGNING_KEY_ALIAS")
 val releaseKeyPassword = providers.environmentVariable("ANDROID_SIGNING_KEY_PASSWORD").orNull
 
 android {
-    namespace = "com.github.darel919.net2share"
+    namespace = "com.github.darel919.hopbridge"
     compileSdk = 36
     compileSdkMinor = 1
-    testBuildType = providers.gradleProperty("net2shareInstrumentedTestBuildType").orNull ?: "debug"
+    testBuildType = providers.gradleProperty("hopbridgeInstrumentedTestBuildType").orNull ?: "debug"
 
     defaultConfig {
-        applicationId = "com.github.darel919.net2share"
+        applicationId = "com.github.darel919.hopbridge"
         minSdk = 31
         targetSdk = 31
         versionCode = releaseVersionCode

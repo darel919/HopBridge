@@ -6,7 +6,7 @@ import (
 	"net"
 	"testing"
 
-	"github.com/darel919/net2share/datapath/core"
+	"github.com/darel919/HopBridge/datapath/core"
 )
 
 func TestEpochFencingAndBlock(t *testing.T) {

@@ -1,9 +1,9 @@
 <resources>
-    <string name="app_name">net2share</string>
+    <string name="app_name">HopBridge</string>
     <string name="hotspot_channel_name">Sharing session</string>
     <string name="hotspot_channel_description">Shows session state and provides a stop action.</string>
     <string name="notification_stop">Stop sharing</string>
-    <string name="quick_settings_tile_label">net2share</string>
+    <string name="quick_settings_tile_label">HopBridge</string>
     <string name="quick_settings_tile_off">Off · tap to start</string>
     <string name="quick_settings_tile_starting">Starting · tap to cancel</string>
     <string name="quick_settings_tile_sharing">Sharing · tap to stop</string>

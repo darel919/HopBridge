@@ -18,7 +18,7 @@ path = [
   "app/**",
   "docs/**",
 ]
-SPDX-FileCopyrightText = "2026 net2share contributors"
+SPDX-FileCopyrightText = "2026 hopbridge contributors"
 SPDX-License-Identifier = "AGPL-3.0-only"
 
 [[annotations]]

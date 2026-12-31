@@ -9,7 +9,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/darel919/net2share/datapath/core"
+	"github.com/darel919/HopBridge/datapath/core"
 )
 
 func waitFor(t *testing.T, what string, cond func() bool) {

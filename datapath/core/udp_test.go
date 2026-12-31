@@ -4,7 +4,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/darel919/net2share/datapath/core"
+	"github.com/darel919/HopBridge/datapath/core"
 )
 
 func TestUDPTableLRUEvictsLeastRecent(t *testing.T) {

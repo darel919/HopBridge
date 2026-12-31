@@ -31,15 +31,15 @@ jobs:
       - name: Install pinned Android SDK command-line tools and packages
         run: bash scripts/ci/setup_android_sdk.sh "platforms;android-36.1" "build-tools;37.0.0" "platform-tools"
       - name: Run unsigned pull request verification
-        run: ./gradlew --no-daemon :app:lintDebug :app:testDebugUnitTest :app:assembleDebug -Pnet2sharePacFixture="$RUNNER_TEMP/net2share-pac.pac"
+        run: ./gradlew --no-daemon :app:lintDebug :app:testDebugUnitTest :app:assembleDebug -PhopbridgePacFixture="$RUNNER_TEMP/hopbridge-pac.pac"
       - name: Execute the generated PAC behavior in Node
         run: |
-          test -s "$RUNNER_TEMP/net2share-pac.pac"
+          test -s "$RUNNER_TEMP/hopbridge-pac.pac"
           node --version
-          node scripts/verify-pac.mjs "$RUNNER_TEMP/net2share-pac.pac"
+          node scripts/verify-pac.mjs "$RUNNER_TEMP/hopbridge-pac.pac"
 
   release-build:
-    if: github.event_name == 'push' && github.repository == 'darel919/net2share'
+    if: github.event_name == 'push' && github.repository == 'darel919/HopBridge'
     runs-on: ubuntu-24.04
     environment: android-release
     outputs:
@@ -82,12 +82,12 @@ jobs:
           echo "version_code=$release_version_code" >> "$GITHUB_OUTPUT"
           echo "version_name=$release_version_name" >> "$GITHUB_OUTPUT"
       - name: Run unsigned release lint and unit tests
-        run: ./gradlew --no-daemon :app:lintRelease :app:testReleaseUnitTest -PreleaseVersionCode="$RELEASE_VERSION_CODE" -PreleaseVersionName="$RELEASE_VERSION_NAME" -Pnet2sharePacFixture="$RUNNER_TEMP/net2share-pac.pac"
+        run: ./gradlew --no-daemon :app:lintRelease :app:testReleaseUnitTest -PreleaseVersionCode="$RELEASE_VERSION_CODE" -PreleaseVersionName="$RELEASE_VERSION_NAME" -PhopbridgePacFixture="$RUNNER_TEMP/hopbridge-pac.pac"
       - name: Execute the generated PAC behavior in Node
         run: |
-          test -s "$RUNNER_TEMP/net2share-pac.pac"
+          test -s "$RUNNER_TEMP/hopbridge-pac.pac"
           node --version
-          node scripts/verify-pac.mjs "$RUNNER_TEMP/net2share-pac.pac"
+          node scripts/verify-pac.mjs "$RUNNER_TEMP/hopbridge-pac.pac"
       - name: Validate release provisioning and stage signing keys
         run: |
           set -euo pipefail
@@ -105,7 +105,7 @@ jobs:
           echo "ANDROID_SIGNING_STORE_FILE=$RUNNER_TEMP/android-release.jks" >> "$GITHUB_ENV"
           echo "UPDATE_SIGNING_PRIVATE_KEY_FILE=$RUNNER_TEMP/update-manifest-key.pem" >> "$GITHUB_ENV"
       - name: Assemble and sign the universal release and instrumentation APK
-        run: ./gradlew --no-daemon :app:assembleRelease :app:assembleReleaseAndroidTest -PreleaseVersionCode="$RELEASE_VERSION_CODE" -PreleaseVersionName="$RELEASE_VERSION_NAME" -Pnet2shareInstrumentedTestBuildType=release
+        run: ./gradlew --no-daemon :app:assembleRelease :app:assembleReleaseAndroidTest -PreleaseVersionCode="$RELEASE_VERSION_CODE" -PreleaseVersionName="$RELEASE_VERSION_NAME" -PhopbridgeInstrumentedTestBuildType=release
       - name: Verify package metadata and release signer
         run: |
           set -euo pipefail
@@ -118,7 +118,7 @@ jobs:
           test -n "$actual_fingerprint"
           test "$actual_fingerprint" = "$expected_fingerprint"
           badging=$("$ANDROID_HOME/build-tools/37.0.0/aapt" dump badging "$release_apk")
-          printf '%s' "$badging" | grep -F "name='com.github.darel919.net2share'"
+          printf '%s' "$badging" | grep -F "name='com.github.darel919.hopbridge'"
           printf '%s' "$badging" | grep -F "versionCode='$RELEASE_VERSION_CODE'"
           printf '%s' "$badging" | grep -F "versionName='$RELEASE_VERSION_NAME'"
           printf '%s\n' "$badging" | grep -Fx "sdkVersion:'31'"
@@ -126,16 +126,30 @@ jobs:
           echo "RELEASE_APK=$release_apk" >> "$GITHUB_ENV"
       - name: Download the latest lower signed release for upgrade testing
         id: previous
-        run: python3 scripts/release/download_previous_release.py --output "$RUNNER_TEMP/previous-net2share.apk" --version-code "$RELEASE_VERSION_CODE"
+        run: python3 scripts/release/download_previous_release.py --output "$RUNNER_TEMP/previous-hopbridge.apk" --version-code "$RELEASE_VERSION_CODE"
       - name: Verify previous release signer when available
         if: steps.previous.outputs.has_previous == 'true'
         run: |
-          previous_fingerprint=$("$ANDROID_HOME/build-tools/37.0.0/apksigner" verify --print-certs "$RUNNER_TEMP/previous-net2share.apk" | awk '/certificate SHA-256 digest:/ {print $NF; exit}' | tr -d ':' | tr '[:upper:]' '[:lower:]')
+          previous_fingerprint=$("$ANDROID_HOME/build-tools/37.0.0/apksigner" verify --print-certs "$RUNNER_TEMP/previous-hopbridge.apk" | awk '/certificate SHA-256 digest:/ {print $NF; exit}' | tr -d ':' | tr '[:upper:]' '[:lower:]')
           expected_fingerprint=$(printf '%s' "$ANDROID_SIGNER_CERT_SHA256" | tr -d ':' | tr '[:upper:]' '[:lower:]')
           test "$previous_fingerprint" = "$expected_fingerprint"
+      - name: Check previous release package compatibility
+        id: previouspkg
+        if: steps.previous.outputs.has_previous == 'true'
+        run: |
+          set -euo pipefail
+          previous_package=$("$ANDROID_HOME/build-tools/37.0.0/aapt" dump badging "$RUNNER_TEMP/previous-hopbridge.apk" | sed -n "s/^package: name='\([^']*\)'.*/\1/p" | head -1)
+          echo "Previous release package: $previous_package"
+          if [ "$previous_package" = "com.github.darel919.hopbridge" ]; then
+            echo "upgrade_compatible=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "upgrade_compatible=false" >> "$GITHUB_OUTPUT"
+            echo "Previous release package ($previous_package) differs from the current applicationId; in-place upgrade instrumentation is skipped for the rename transition."
+          fi
       - name: Run fresh-install and upgrade smoke checks on API 31
         env:
           PREVIOUS_RELEASE_AVAILABLE: ${{ steps.previous.outputs.has_previous }}
+          UPGRADE_COMPATIBLE: ${{ steps.previouspkg.outputs.upgrade_compatible }}
         run: |
           set -euo pipefail
           emulator_accel=off
@@ -149,7 +163,7 @@ jobs:
             fi
           fi
           echo "Emulator acceleration: $emulator_accel"
-          avdmanager create avd --force -n net2share-api31 -k "system-images;android-31;google_apis;x86_64" -d pixel_2
+          avdmanager create avd --force -n hopbridge-api31 -k "system-images;android-31;google_apis;x86_64" -d pixel_2
           emulator_log="$RUNNER_TEMP/emulator.log"
           emulator_pid=""
           finish() {
@@ -171,7 +185,7 @@ jobs:
             exit "$status"
           }
           trap finish EXIT
-          emulator -avd net2share-api31 -accel "$emulator_accel" -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader > "$emulator_log" 2>&1 &
+          emulator -avd hopbridge-api31 -accel "$emulator_accel" -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader > "$emulator_log" 2>&1 &
           emulator_pid=$!
           timeout 120s adb wait-for-device
           boot_deadline=$((SECONDS + 600))
@@ -193,7 +207,7 @@ jobs:
           test_apk="app/build/outputs/apk/androidTest/release/app-release-androidTest.apk"
           test -f "$test_apk"
           timeout 180s adb install "$test_apk"
-          test_runner="com.github.darel919.net2share.test/androidx.test.runner.AndroidJUnitRunner"
+          test_runner="com.github.darel919.hopbridge.test/androidx.test.runner.AndroidJUnitRunner"
           run_instrumented_test() {
             test_name="$1"
             shift
@@ -208,17 +222,19 @@ jobs:
               return 1
             fi
           }
-          run_instrumented_test fresh-install -e class 'com.github.darel919.net2share.update.UpdatePersistenceUpgradeTest#freshInstallStartsIdle'
-          run_instrumented_test install-start-claims -e class 'com.github.darel919.net2share.update.UpdatePersistenceUpgradeTest#installAndStartClaimsAreMutuallyExclusive'
-          if [ "$PREVIOUS_RELEASE_AVAILABLE" = "true" ]; then
-            timeout 90s adb uninstall com.github.darel919.net2share
-            timeout 180s adb install "$RUNNER_TEMP/previous-net2share.apk"
+          run_instrumented_test fresh-install -e class 'com.github.darel919.hopbridge.update.UpdatePersistenceUpgradeTest#freshInstallStartsIdle'
+          run_instrumented_test install-start-claims -e class 'com.github.darel919.hopbridge.update.UpdatePersistenceUpgradeTest#installAndStartClaimsAreMutuallyExclusive'
+          if [ "$PREVIOUS_RELEASE_AVAILABLE" = "true" ] && [ "$UPGRADE_COMPATIBLE" = "true" ]; then
+            timeout 90s adb uninstall com.github.darel919.hopbridge
+            timeout 180s adb install "$RUNNER_TEMP/previous-hopbridge.apk"
             timeout 180s adb install -r "$test_apk"
-            run_instrumented_test seed-preference -e class 'com.github.darel919.net2share.update.UpdatePersistenceUpgradeTest#seedPreferenceBeforeUpgrade'
+            run_instrumented_test seed-preference -e class 'com.github.darel919.hopbridge.update.UpdatePersistenceUpgradeTest#seedPreferenceBeforeUpgrade'
             timeout 180s adb install -r "$RELEASE_APK"
-            run_instrumented_test preference-survives-upgrade -e class 'com.github.darel919.net2share.update.UpdatePersistenceUpgradeTest#preferenceSurvivesPackageUpgrade'
+            run_instrumented_test preference-survives-upgrade -e class 'com.github.darel919.hopbridge.update.UpdatePersistenceUpgradeTest#preferenceSurvivesPackageUpgrade'
+          elif [ "$PREVIOUS_RELEASE_AVAILABLE" = "true" ]; then
+            echo "Skipping in-place upgrade tests: the previous release uses the pre-rename package; Android cannot upgrade across applicationIds."
           fi
-          timeout 60s adb shell monkey -p com.github.darel919.net2share 1
+          timeout 60s adb shell monkey -p com.github.darel919.hopbridge 1
       - name: Prepare signed manifest, checksum, and matching AGPL source archive
         run: |
           python3 scripts/release/prepare_assets.py --apk "$RELEASE_APK" --output "$RUNNER_TEMP/release-assets"
@@ -251,7 +267,7 @@ jobs:
           retention-days: 1
 
   publish:
-    if: github.event_name == 'push' && github.repository == 'darel919/net2share'
+    if: github.event_name == 'push' && github.repository == 'darel919/HopBridge'
     needs: release-build
     runs-on: ubuntu-24.04
     permissions:
@@ -285,11 +301,11 @@ jobs:
         env:
           RELEASE_VERSION_NAME: ${{ needs.release-build.outputs.version_name }}
         run: |
-          echo "Published or verified net2share v$RELEASE_VERSION_NAME at $GITHUB_SHA." >> "$GITHUB_STEP_SUMMARY"
+          echo "Published or verified hopbridge v$RELEASE_VERSION_NAME at $GITHUB_SHA." >> "$GITHUB_STEP_SUMMARY"
           echo "The public latest-release endpoint and all five release assets were rechecked." >> "$GITHUB_STEP_SUMMARY"
 
   updater-smoke:
-    if: github.event_name == 'push' && github.repository == 'darel919/net2share'
+    if: github.event_name == 'push' && github.repository == 'darel919/HopBridge'
     needs: [release-build, publish]
     runs-on: ubuntu-24.04
     permissions:
@@ -308,21 +324,34 @@ jobs:
         run: bash scripts/ci/setup_android_sdk.sh "platforms;android-36.1" "build-tools;37.0.0" "platform-tools" "emulator" "system-images;android-31;google_apis;x86_64"
       - name: Download the latest stable APK and its predecessor
         id: previous
-        run: python3 scripts/release/download_previous_release.py --latest-stable --output "$RUNNER_TEMP/previous-net2share.apk"
+        run: python3 scripts/release/download_previous_release.py --latest-stable --output "$RUNNER_TEMP/previous-hopbridge.apk"
       - name: Verify predecessor signer
         if: steps.previous.outputs.has_previous == 'true'
         run: |
-          previous_fingerprint=$("$ANDROID_HOME/build-tools/37.0.0/apksigner" verify --print-certs "$RUNNER_TEMP/previous-net2share.apk" | awk '/certificate SHA-256 digest:/ {print $NF; exit}' | tr -d ':' | tr '[:upper:]' '[:lower:]')
+          previous_fingerprint=$("$ANDROID_HOME/build-tools/37.0.0/apksigner" verify --print-certs "$RUNNER_TEMP/previous-hopbridge.apk" | awk '/certificate SHA-256 digest:/ {print $NF; exit}' | tr -d ':' | tr '[:upper:]' '[:lower:]')
           expected_fingerprint=$(printf '%s' "$ANDROID_SIGNER_CERT_SHA256" | tr -d ':' | tr '[:upper:]' '[:lower:]')
           test "$previous_fingerprint" = "$expected_fingerprint"
-      - name: Download the release instrumentation APK
+      - name: Check predecessor package compatibility
+        id: prevpkg
         if: steps.previous.outputs.has_previous == 'true'
+        run: |
+          set -euo pipefail
+          predecessor_package=$("$ANDROID_HOME/build-tools/37.0.0/aapt" dump badging "$RUNNER_TEMP/previous-hopbridge.apk" | sed -n "s/^package: name='\([^']*\)'.*/\1/p" | head -1)
+          echo "Predecessor package: $predecessor_package"
+          if [ "$predecessor_package" = "com.github.darel919.hopbridge" ]; then
+            echo "updater_compatible=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "updater_compatible=false" >> "$GITHUB_OUTPUT"
+            echo "Predecessor package ($predecessor_package) differs from the current applicationId; updater instrumentation is skipped for the rename transition."
+          fi
+      - name: Download the release instrumentation APK
+        if: steps.previous.outputs.has_previous == 'true' && steps.prevpkg.outputs.updater_compatible == 'true'
         uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131
         with:
           name: release-test-apk
           path: ${{ runner.temp }}/release-test-apk
       - name: Exercise the installed Android updater against the public release
-        if: steps.previous.outputs.has_previous == 'true'
+        if: steps.previous.outputs.has_previous == 'true' && steps.prevpkg.outputs.updater_compatible == 'true'
         timeout-minutes: 30
         env:
           TARGET_VERSION_NAME: ${{ steps.previous.outputs.target_version_name }}
@@ -339,7 +368,7 @@ jobs:
             fi
           fi
           echo "Emulator acceleration: $emulator_accel"
-          avdmanager create avd --force -n net2share-updater-api31 -k "system-images;android-31;google_apis;x86_64" -d pixel_2
+          avdmanager create avd --force -n hopbridge-updater-api31 -k "system-images;android-31;google_apis;x86_64" -d pixel_2
           emulator_log="$RUNNER_TEMP/updater-emulator.log"
           emulator_pid=""
           finish() {
@@ -377,7 +406,7 @@ jobs:
             exit "$status"
           }
           trap finish EXIT
-          emulator -avd net2share-updater-api31 -accel "$emulator_accel" -dns-server 1.1.1.1,8.8.8.8 -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader > "$emulator_log" 2>&1 &
+          emulator -avd hopbridge-updater-api31 -accel "$emulator_accel" -dns-server 1.1.1.1,8.8.8.8 -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader > "$emulator_log" 2>&1 &
           emulator_pid=$!
           timeout 120s adb wait-for-device
           boot_deadline=$((SECONDS + 600))
@@ -395,12 +424,12 @@ jobs:
             fi
             sleep 5
           done
-          timeout 180s adb install "$RUNNER_TEMP/previous-net2share.apk"
+          timeout 180s adb install "$RUNNER_TEMP/previous-hopbridge.apk"
           timeout 180s adb install "$RUNNER_TEMP/release-test-apk/app-release-androidTest.apk"
-          test_runner="com.github.darel919.net2share.test/androidx.test.runner.AndroidJUnitRunner"
+          test_runner="com.github.darel919.hopbridge.test/androidx.test.runner.AndroidJUnitRunner"
           instrument_log="$RUNNER_TEMP/updater-instrumentation.log"
           timeout 300s adb shell am instrument -w \
-            -e class 'com.github.darel919.net2share.update.UpdatePersistenceUpgradeTest#discoversAndDownloadsLatestRelease' \
+            -e class 'com.github.darel919.hopbridge.update.UpdatePersistenceUpgradeTest#discoversAndDownloadsLatestRelease' \
             -e targetVersionName "$TARGET_VERSION_NAME" \
             "$test_runner" 2>&1 | tee "$instrument_log"
           if ! tr -d '\r' < "$instrument_log" | grep -Eq '^OK \(1 test\)$'; then
@@ -411,12 +440,15 @@ jobs:
             echo "Updater instrumentation reported failures." >&2
             exit 1
           fi
+      - name: Record rename-transition updater smoke skip
+        if: steps.previous.outputs.has_previous == 'true' && steps.prevpkg.outputs.updater_compatible == 'false'
+        run: echo "The latest stable release uses the pre-rename package; the cross-applicationId updater smoke is skipped for the rename transition." >> "$GITHUB_STEP_SUMMARY"
       - name: Record first-release updater smoke skip
         if: steps.previous.outputs.has_previous != 'true'
         run: echo "No lower signed stable release exists yet; the first-release updater upgrade check is skipped." >> "$GITHUB_STEP_SUMMARY"
 
   release-summary:
-    if: always() && github.event_name == 'push' && github.repository == 'darel919/net2share'
+    if: always() && github.event_name == 'push' && github.repository == 'darel919/HopBridge'
     needs: [release-build, publish, updater-smoke]
     runs-on: ubuntu-24.04
     permissions:

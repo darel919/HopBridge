@@ -13,8 +13,8 @@ import urllib.request
 
 
 API_ROOT = "https://api.github.com"
-REPOSITORY = "darel919/net2share"
-APPLICATION_ID = "com.github.darel919.net2share"
+REPOSITORY = "darel919/HopBridge"
+APPLICATION_ID = "com.github.darel919.hopbridge"
 EXPECTED_ASSET_COUNT = 5
 TRUSTED_HOSTS = {
     "api.github.com",
@@ -55,7 +55,7 @@ class GitHubApi:
                 raise RuntimeError("A GitHub API response used an untrusted host.")
             headers = {
                 "Accept": accept,
-                "User-Agent": "net2share-release-workflow",
+                "User-Agent": "hopbridge-release-workflow",
                 "X-GitHub-Api-Version": "2022-11-28",
             }
             if parsed.hostname in {"api.github.com", "uploads.github.com"}:
@@ -112,7 +112,7 @@ class GitHubApi:
             "Accept": "application/vnd.github+json",
             "Authorization": f"Bearer {self.token}",
             "Content-Type": "application/octet-stream",
-            "User-Agent": "net2share-release-workflow",
+            "User-Agent": "hopbridge-release-workflow",
             "X-GitHub-Api-Version": "2022-11-28",
         }
         request = urllib.request.Request(url, data=content, headers=headers, method="POST")
@@ -150,7 +150,7 @@ def read_manifest(manifest_bytes, signature_text, public_key_bytes):
     version_name = manifest.get("versionName", "")
     if not re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+", version_name):
         raise RuntimeError("The signed manifest has an invalid version name.")
-    if manifest.get("assetName") != f"net2share-{version_name}.apk":
+    if manifest.get("assetName") != f"hopbridge-{version_name}.apk":
         raise RuntimeError("The signed manifest has an invalid APK asset name.")
     if not re.fullmatch(r"[0-9a-f]{40}", manifest.get("commitSha", "")):
         raise RuntimeError("The signed manifest has an invalid commit SHA.")
@@ -168,11 +168,11 @@ def checksum_lines(assets):
 
 def verify_asset_bytes(assets, tag_name, expected_commit, public_key_bytes):
     required_names = {
-        f"net2share-{tag_name[1:]}.apk",
+        f"hopbridge-{tag_name[1:]}.apk",
         "SHA256SUMS",
         "update.json",
         "update.json.sig",
-        f"net2share-{tag_name[1:]}-source.tar.gz",
+        f"hopbridge-{tag_name[1:]}-source.tar.gz",
     }
     if set(assets) != required_names or len(assets) != EXPECTED_ASSET_COUNT:
         raise RuntimeError("The release does not contain exactly the five required assets.")
@@ -191,11 +191,11 @@ def verify_asset_bytes(assets, tag_name, expected_commit, public_key_bytes):
 
 def local_assets(directory, tag_name, expected_commit, public_key_bytes):
     names = [
-        f"net2share-{tag_name[1:]}.apk",
+        f"hopbridge-{tag_name[1:]}.apk",
         "SHA256SUMS",
         "update.json",
         "update.json.sig",
-        f"net2share-{tag_name[1:]}-source.tar.gz",
+        f"hopbridge-{tag_name[1:]}-source.tar.gz",
     ]
     assets = {name: (directory / name).read_bytes() for name in names}
     manifest = verify_asset_bytes(assets, tag_name, expected_commit, public_key_bytes)
@@ -205,11 +205,11 @@ def local_assets(directory, tag_name, expected_commit, public_key_bytes):
 def fetch_release_assets(api, release, tag_name, expected_commit, public_key_bytes):
     asset_names = {asset.get("name") for asset in release.get("assets", [])}
     required_names = {
-        f"net2share-{tag_name[1:]}.apk",
+        f"hopbridge-{tag_name[1:]}.apk",
         "SHA256SUMS",
         "update.json",
         "update.json.sig",
-        f"net2share-{tag_name[1:]}-source.tar.gz",
+        f"hopbridge-{tag_name[1:]}-source.tar.gz",
     }
     if asset_names != required_names:
         raise RuntimeError("The published release has missing or unexpected assets.")
@@ -264,7 +264,7 @@ def create_draft(api, tag_name, version_name, commit_sha, run_url):
         {
             "tag_name": tag_name,
             "target_commitish": commit_sha,
-            "name": f"net2share v{version_name}",
+            "name": f"hopbridge v{version_name}",
             "body": notes,
             "draft": True,
             "prerelease": False,
@@ -344,8 +344,8 @@ def publish_release(assets_directory, tag_name, version_name, version_code, comm
 
 def validate_local_candidate(assets_directory, tag_name, version_name, version_code, commit_sha):
     expected_names = {
-        f"net2share-{version_name}.apk",
-        f"net2share-{version_name}-source.tar.gz",
+        f"hopbridge-{version_name}.apk",
+        f"hopbridge-{version_name}-source.tar.gz",
         "SHA256SUMS",
         "update.json",
         "update.json.sig",

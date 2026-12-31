@@ -6,31 +6,31 @@ on:
 permissions:
   contents: read
 concurrency:
-  group: net2share-physical-device
+  group: hopbridge-physical-device
   queue: max
 
 jobs:
   lab-not-provisioned:
-    if: vars.NET2SHARE_PHYSICAL_RUNNER_ENABLED != 'true' || vars.NET2SHARE_OWNED_LAB_ENABLED != 'true' || vars.NET2SHARE_LAB_DEVICE_SERIAL == '' || vars.NET2SHARE_LAB_EXPECTED_MODEL == '' || vars.NET2SHARE_LAB_CLIENT_INTERFACE == '' || vars.NET2SHARE_LAB_PROBE_URL == ''
+    if: vars.HOPBRIDGE_PHYSICAL_RUNNER_ENABLED != 'true' || vars.HOPBRIDGE_OWNED_LAB_ENABLED != 'true' || vars.HOPBRIDGE_LAB_DEVICE_SERIAL == '' || vars.HOPBRIDGE_LAB_EXPECTED_MODEL == '' || vars.HOPBRIDGE_LAB_CLIENT_INTERFACE == '' || vars.HOPBRIDGE_LAB_PROBE_URL == ''
     runs-on: ubuntu-24.04
     permissions:
       contents: read
     steps:
       - name: Record that physical acceptance did not run
         run: |
-          echo "Physical acceptance did not run. Provision an owned dedicated tablet and Linux Wi-Fi client, configure NET2SHARE_PHYSICAL_RUNNER_ENABLED=true and NET2SHARE_OWNED_LAB_ENABLED=true, and set the explicit device serial, exact model, disconnected client interface, and controlled HTTPS probe URL variables." >> "$GITHUB_STEP_SUMMARY"
+          echo "Physical acceptance did not run. Provision an owned dedicated tablet and Linux Wi-Fi client, configure HOPBRIDGE_PHYSICAL_RUNNER_ENABLED=true and HOPBRIDGE_OWNED_LAB_ENABLED=true, and set the explicit device serial, exact model, disconnected client interface, and controlled HTTPS probe URL variables." >> "$GITHUB_STEP_SUMMARY"
 
   physical-device-acceptance:
-    if: vars.NET2SHARE_PHYSICAL_RUNNER_ENABLED == 'true' && vars.NET2SHARE_OWNED_LAB_ENABLED == 'true' && vars.NET2SHARE_LAB_DEVICE_SERIAL != '' && vars.NET2SHARE_LAB_EXPECTED_MODEL != '' && vars.NET2SHARE_LAB_CLIENT_INTERFACE != '' && vars.NET2SHARE_LAB_PROBE_URL != ''
-    runs-on: [self-hosted, linux, android, net2share-owned-lab]
+    if: vars.HOPBRIDGE_PHYSICAL_RUNNER_ENABLED == 'true' && vars.HOPBRIDGE_OWNED_LAB_ENABLED == 'true' && vars.HOPBRIDGE_LAB_DEVICE_SERIAL != '' && vars.HOPBRIDGE_LAB_EXPECTED_MODEL != '' && vars.HOPBRIDGE_LAB_CLIENT_INTERFACE != '' && vars.HOPBRIDGE_LAB_PROBE_URL != ''
+    runs-on: [self-hosted, linux, android, hopbridge-owned-lab]
     timeout-minutes: 60
     permissions:
       contents: read
     env:
-      ANDROID_SERIAL: ${{ vars.NET2SHARE_LAB_DEVICE_SERIAL }}
-      NET2SHARE_LAB_EXPECTED_MODEL: ${{ vars.NET2SHARE_LAB_EXPECTED_MODEL }}
-      NET2SHARE_LAB_CLIENT_INTERFACE: ${{ vars.NET2SHARE_LAB_CLIENT_INTERFACE }}
-      NET2SHARE_LAB_PROBE_URL: ${{ vars.NET2SHARE_LAB_PROBE_URL }}
+      ANDROID_SERIAL: ${{ vars.HOPBRIDGE_LAB_DEVICE_SERIAL }}
+      HOPBRIDGE_LAB_EXPECTED_MODEL: ${{ vars.HOPBRIDGE_LAB_EXPECTED_MODEL }}
+      HOPBRIDGE_LAB_CLIENT_INTERFACE: ${{ vars.HOPBRIDGE_LAB_CLIENT_INTERFACE }}
+      HOPBRIDGE_LAB_PROBE_URL: ${{ vars.HOPBRIDGE_LAB_PROBE_URL }}
     steps:
       - name: Check out the selected commit
         uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
@@ -51,15 +51,15 @@ jobs:
           command -v ip
           command -v python3
           test "$(adb devices -l | awk 'NR > 1 && NF { count++ } END { print count + 0 }')" -eq 1
-          test "$(nmcli -g GENERAL.TYPE device show "$NET2SHARE_LAB_CLIENT_INTERFACE")" = wifi
-          client_state=$(nmcli -g GENERAL.STATE device show "$NET2SHARE_LAB_CLIENT_INTERFACE")
+          test "$(nmcli -g GENERAL.TYPE device show "$HOPBRIDGE_LAB_CLIENT_INTERFACE")" = wifi
+          client_state=$(nmcli -g GENERAL.STATE device show "$HOPBRIDGE_LAB_CLIENT_INTERFACE")
           case "$client_state" in *disconnected*) ;; *) echo "Dedicated Wi-Fi client interface must be disconnected before the run."; exit 1 ;; esac
       - name: Build the debug app and instrumentation APK
         run: ./gradlew --no-daemon :app:assembleDebug :app:assembleDebugAndroidTest
       - name: Refuse to replace an inaccessible or active app install
         run: |
           set -euo pipefail
-          package_name=com.github.darel919.net2share
+          package_name=com.github.darel919.hopbridge
           installed_path=$(adb -s "$ANDROID_SERIAL" shell pm path "$package_name" 2>/dev/null || true)
           if [[ "$installed_path" == package:* ]]; then
             if ! adb -s "$ANDROID_SERIAL" shell run-as "$package_name" id >/dev/null 2>&1; then
@@ -69,7 +69,7 @@ jobs:
             gate_state=$(adb -s "$ANDROID_SERIAL" exec-out run-as "$package_name" cat shared_prefs/update_operation_gate.xml 2>/dev/null || true)
             case "$gate_state" in
               *'<string name="operation">session</string>'*|*'<string name="operation">install</string>'*|*'<string name="session_state">starting</string>'*|*'<string name="session_state">active</string>'*|*'<string name="session_state">paused</string>'*)
-                echo "The dedicated tablet has an active net2share operation. Stop it before the lab run." >&2
+                echo "The dedicated tablet has an active hopbridge operation. Stop it before the lab run." >&2
                 exit 1
                 ;;
             esac
@@ -78,18 +78,18 @@ jobs:
         run: |
           set -euo pipefail
           model=$(adb -s "$ANDROID_SERIAL" shell getprop ro.product.model | tr -d '\r')
-          test "$model" = "$NET2SHARE_LAB_EXPECTED_MODEL"
+          test "$model" = "$HOPBRIDGE_LAB_EXPECTED_MODEL"
           adb -s "$ANDROID_SERIAL" install -r app/build/outputs/apk/debug/app-debug.apk
           adb -s "$ANDROID_SERIAL" install -r app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
       - name: Run real hotspot, approved client, controlled probe, and cycle acceptance
         env:
-          NET2SHARE_LAB_EVIDENCE: ${{ runner.temp }}/net2share-physical-acceptance.json
+          HOPBRIDGE_LAB_EVIDENCE: ${{ runner.temp }}/hopbridge-physical-acceptance.json
         run: python3 scripts/lab/physical_acceptance.py
       - name: Upload sanitized physical evidence
         if: always()
         uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
         with:
           name: physical-acceptance-${{ github.sha }}
-          path: ${{ runner.temp }}/net2share-physical-acceptance.json
+          path: ${{ runner.temp }}/hopbridge-physical-acceptance.json
           if-no-files-found: warn
           retention-days: 30

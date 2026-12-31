@@ -1,11 +1,11 @@
-# Net2Share Shizuku baseline (M0 evidence)
+# HopBridge Shizuku baseline (M0 evidence)
 
 Date: 2026-12-31. Scope: read-only study of Shizzi `c22f24f577755fb5dd0414d2b4adc3199d5ef84d`
-in `/tmp/opencode/shizzi` (MIT, see section 3) against Net2Share branch
+in `/tmp/opencode/shizzi` (MIT, see section 3) against HopBridge branch
 `shizuku-enhanced-tethering` HEAD `33a0142`. No device tests were performed; no
-Shizzi source was copied into Net2Share by this document. Where a claim below
+Shizzi source was copied into HopBridge by this document. Where a claim below
 says “working tree”, it refers to uncommitted changes present in
-`/workspace/net2share` at the time of writing (Shizuku Gradle dependency,
+`/workspace/hopbridge` at the time of writing (Shizuku Gradle dependency,
 manifest provider, proguard keeps, `SharingMode`/`UpstreamPolicy` settings
 fields, notices) — those are parallel work, not part of HEAD, and the parent
 must reconcile them before treating any row as landed.
@@ -137,7 +137,7 @@ Startup — `TetherSession.bringUp()` (lines 86–113), called by
 6. `starter.start(wired.typesToStart())` — downstream(s) started.
 7. `if (isTethered || !wired.canStartUntethered) verifyUpstream(name)` (line 101)
    — **verification is skipped for a wired-only session whose downstream never
-   reported tethered**. Net2Share must not copy this conditional (PRD §7/§8).
+   reported tethered**. HopBridge must not copy this conditional (PRD §7/§8).
 8. `state = ACTIVE`; `teardown.installShutdownHook(started)`; `startWatchdog(name)`.
 
 Upstream verification — `verifyUpstream(name)` (lines 183–193): poll
@@ -219,7 +219,7 @@ Files: `app/src/main/java/dev/shizzi/VpnUpstream.kt`,
   `stop()`. **It never calls `SetNetwork(0)` on loss** — teardown closes flows
   via downstream stop + datapath stop. `isVpnPresent()`, `dnsServers()`,
   `isBound` expose state. The unbind-on-zero path exists only in Go
-  `SetNetwork(0)` for `VpnMode.NEVER` (see 1.8), which Net2Share must prohibit
+  `SetNetwork(0)` for `VpnMode.NEVER` (see 1.8), which HopBridge must prohibit
   in VPN-required mode (PRD §3/§8).
 
 Unit evidence: `app/src/test/java/dev/shizzi/VpnWatchdogTest.kt` covers adopt
@@ -234,7 +234,7 @@ single-miss tolerance, teardown at second miss, never-bound immunity.
   `permission="android.permission.INTERACT_ACROSS_USERS_FULL"`; permission
   `moe.shizuku.manager.permission.API` (line 5); also declares (app-process
   only, no-ops for a normal app) `MANAGE_TEST_NETWORKS` and `TETHER_PRIVILEGED`
-  with `tools:ignore="ProtectedPermissions"` (lines 16–21). Net2Share’s
+  with `tools:ignore="ProtectedPermissions"` (lines 16–21). HopBridge’s
   working tree adds the same provider block and permission (parent to verify);
   HEAD has neither.
 - `app/src/main/java/dev/shizzi/ShizukuGate.kt`: `sealed interface ShizukuState`
@@ -330,7 +330,7 @@ Socket binding (`datapath/network.go`, `datapath/bind.go`):
 - `bind.go` (`//go:build android`): cgo `-landroid`, `android_setsocknetwork`.
 - `bind_stub.go` (`//go:build !android`): returns an error by design — host
   builds/tests fail closed instead of silently dialling unbound (line 15).
-  Net2Share must keep this property.
+  HopBridge must keep this property.
 
 Forwarding (`datapath/forward.go`):
 
@@ -367,24 +367,24 @@ Build wiring (`app/build.gradle.kts` lines 20–52): Gradle `Exec` task
 (line 132); the AAR is added via `implementation(files(...))` (line 136).
 ABI filters `arm64-v8a`, `armeabi-v7a` (line 69).
 
-## 2. (b) Net2Share gaps vs PRD sections 5–10
+## 2. (b) HopBridge gaps vs PRD sections 5–10
 
-Baseline below is HEAD `33a0142` unless marked “working tree”. Net2Share files
-are under `app/src/main/java/com/github/darel919/net2share/`.
+Baseline below is HEAD `33a0142` unless marked “working tree”. HopBridge files
+are under `app/src/main/java/com/github/darel919/HopBridge/`.
 
-| PRD § | Area | Net2Share at HEAD | Shizzi reference | Gap / required delta |
+| PRD § | Area | HopBridge at HEAD | Shizzi reference | Gap / required delta |
 |---|---|---|---|---|
 | §5 | Backend contract / coordinator | No `SharingBackend`/`SessionCoordinator`. `hotspot/SharingRuntime.kt` (415 lines) owns proxy + setup server + source monitor + approvals + counters in one class; `hotspot/LocalOnlyHotspotService.kt` (501 lines, FGS `connectedDevice`) and `hotspot/LocalOnlyHotspotSession.kt` (793 lines) own lifecycle. | `TetherSession` + `DownstreamStarter`/`SessionTeardown` inside the shell helper; app side `SessionService`/`TetherClient`. | M1 extraction (parent-owned) is prerequisite: one coordinator, one FGS entry point (`LocalOnlyHotspotService` kept initially per PRD §5), mode-specific runtimes. **Do not create a second service owner.** |
 | §5 | Snapshot/settings/state | `hotspot/HotspotSnapshot.kt`: `Active`/`Paused` with ssid/passphrase/proxy fields, no backend or route-verification fields. `hotspot/HotspotSettings.kt` at HEAD: only ssid/passphrase. `hotspot/SessionEpoch.kt` (14 lines): counter + `isCurrent`, not wired to any enhanced flow. | `TetherSession.status()` JSON (state, interface, isVpnBound/isVpnBypassed, counters, clientCount). | Working tree already adds `SharingMode{AUTOMATIC,ENHANCED,STANDARD}`, `UpstreamPolicy{VPN_REQUIRED,DIRECT_ALLOWED}`, `ENHANCED_SHARING_UNAVAILABLE_MESSAGE`, and two snapshot fields — parent to verify completeness (no route-freshness/backend fields yet). Epoch exists but has no enhanced consumer. |
 | §6 | Shizuku dependency/provider | HEAD: none (no `rikka.shizuku` in `gradle/libs.versions.toml`, `app/build.gradle.kts`, or manifest). | `dev.rikka.shizuku:api/provider:13.1.5` (`app/build.gradle.kts` lines 154–155); provider block (1.7). | Working tree adds exactly 13.1.5 + provider + permission + `aidl=true` + proguard keeps. Gap closes only when the UserService/probe code lands and is exercised; dependency alone qualifies nothing. |
 | §6 | Permission lifecycle | No binder/death/permission handling (no Shizuku code at HEAD). | `ShizukuGate.currentState()` + `TetherClient` bind/death/timeout (1.7). | Port gate logic; must check server version + UID (2000 shell; root 0 is **not** acceptance evidence per PRD §6 — Shizzi accepts root with a warning string, line 86). No `newProcess`, no wireless-debugging automation. |
-| §6 | Capability probe | None. | Read-only: `CompatibilityCheck` (2 capabilities) + `HiddenApiCatalog.resolveAll()`. Disruptive: `ProbeRunner` (TUN + preference + optional tethering). | M2 = read-only only: `isAvailable`, `resolutionFailure()`, `resolveAll()`, UID/version. PRD §6 requires probing more (downstream start, socket binding, VPN visibility, DNS/IPv6, offload, cleanup) but several are disruptive — split into consented stages; never call `createTunInterface`/`setupTestNetwork`/`startTethering`/`stopTethering` from a read-only probe. API 31/32: preference is module-dependent (Shizzi `docs/android-compatibility.md`: absent on 30/31 stock, present only with a new-enough tethering module on 32); Net2Share minSdk is 31, so expect Standard-only verdicts there without a module update — and PRD §6 forbids installing one in this release. |
+| §6 | Capability probe | None. | Read-only: `CompatibilityCheck` (2 capabilities) + `HiddenApiCatalog.resolveAll()`. Disruptive: `ProbeRunner` (TUN + preference + optional tethering). | M2 = read-only only: `isAvailable`, `resolutionFailure()`, `resolveAll()`, UID/version. PRD §6 requires probing more (downstream start, socket binding, VPN visibility, DNS/IPv6, offload, cleanup) but several are disruptive — split into consented stages; never call `createTunInterface`/`setupTestNetwork`/`startTethering`/`stopTethering` from a read-only probe. API 31/32: preference is module-dependent (Shizzi `docs/android-compatibility.md`: absent on 30/31 stock, present only with a new-enough tethering module on 32); HopBridge minSdk is 31, so expect Standard-only verdicts there without a module update — and PRD §6 forbids installing one in this release. |
 | §6 | UserService versioning | n/a | `CONTRACT_VERSION = BuildConfig.SERVICE_BUILD_ID` = source fingerprint of `src/main/java` (any change forces helper reload); `verifyContract` equality check; `destroy()` stops session + exits. SHIZUKU `daemon(true)`, tag `shizzi-session`. | Adopt fingerprint-or-explicit-version scheme; typed versioned AIDL per PRD §5 (Shizzi’s `String`-in/`String`-out JSON AIDL is the thing to improve on, not copy). Explicit `destroy`/unbind/death handling mandatory. |
-| §7 | State machine | `SessionEpoch` counter only; session states live implicitly in `HotspotSnapshot`. | `enum SessionState { IDLE, STARTING, ACTIVE, ERROR }` (TetherSession.kt line 11) — no CHECKING/PREPARING/VERIFYING/PAUSED/RECOVERING/STOPPING/CLEANUP_REQUIRED, no epoch fencing, start/stop not serialized in the helper (`TetherSession.start` guards only `isActive`). | Net2Share must implement the full PRD §7 machine around the Shizzi calls: single serialized actor, epoch increments, stale-callback rejection, cancel-at-every-stage, resource journaling. Shizzi’s watchdog threads call `stop()` concurrently with Binder calls — do not replicate unsynchronized. |
+| §7 | State machine | `SessionEpoch` counter only; session states live implicitly in `HotspotSnapshot`. | `enum SessionState { IDLE, STARTING, ACTIVE, ERROR }` (TetherSession.kt line 11) — no CHECKING/PREPARING/VERIFYING/PAUSED/RECOVERING/STOPPING/CLEANUP_REQUIRED, no epoch fencing, start/stop not serialized in the helper (`TetherSession.start` guards only `isActive`). | HopBridge must implement the full PRD §7 machine around the Shizzi calls: single serialized actor, epoch increments, stale-callback rejection, cancel-at-every-stage, resource journaling. Shizzi’s watchdog threads call `stop()` concurrently with Binder calls — do not replicate unsynchronized. |
 | §7 | Transactional startup | n/a (proxy start is in `SharingRuntime.startProxy`, SOCKS/HTTP only). | `bringUp()` order (1.4) is close to PRD §7 but: datapath starts **unbound** before VPN binding; `verifyUpstream` is conditional (skipped for untethered wired-only); no guest-egress check; failure unwind calls the same `stop()` used for normal stop. | Required deltas: start datapath blocked (bind-or-fail before preference/downstream), unconditional sole-upstream verification, reverse-order unwind with downstream stopped **before** preference/TUN removal (Shizzi stop order already satisfies this — keep it), persistent cleanup-required state/notification when verification of “downstream down” fails. The pre-verification routing window is a PRD §7 release blocker for strict mode. |
-| §7 | Pre-existing tethering | `LocalOnlyHotspotSession` owns its LocalOnlyHotspot/Wi-Fi-Direct resources; nothing observes system tethering. | `DownstreamStarter` stops **all** running downstreams and restores non-owned ones after restart (1.3). | Direct conflict with PRD §7 (“never stop unrelated pre-existing tethering without consent; initially reject unless explicit takeover”). Net2Share M3 must reject-and-report first; Shizzi’s stop-and-restore logic is a later, explicitly-consented feature at most. |
+| §7 | Pre-existing tethering | `LocalOnlyHotspotSession` owns its LocalOnlyHotspot/Wi-Fi-Direct resources; nothing observes system tethering. | `DownstreamStarter` stops **all** running downstreams and restores non-owned ones after restart (1.3). | Direct conflict with PRD §7 (“never stop unrelated pre-existing tethering without consent; initially reject unless explicit takeover”). HopBridge M3 must reject-and-report first; Shizzi’s stop-and-restore logic is a later, explicitly-consented feature at most. |
 | §8 | VPN selection | `hotspot/UplinkMonitor.kt`: `UplinkSelector.current()` picks `activeNetwork` requiring INTERNET+VALIDATED, labels VPN “underlying source unknown”, cost unknown; `DefaultUplinkMonitor` pauses the **proxy** on any change (default callback + Wi-Fi loss). `proxy/AndroidOutboundNetwork.kt`: `Network.getAllByName` + `network.socketFactory` (app-UID Network-object binding). | `ConnectivityVpnLocator.selectVpnHandle` (active-only, TRANSPORT_VPN, `networkHandle`), `VpnWatchdog` 5 s poll / 2-miss teardown, `bind.go` NDK `android_setsocknetwork` per-socket pinning. | Three signals must stay separate (PRD §8): selected VPN Network (locator), actual tether upstream (test TUN via inspector), observed egress (controlled probe). Gaps: active-network-only locator cannot see split-tunnel/per-app exclusion (must fail qualification, not silently proceed); no egress verification; no generation pinning per flow; ~10 s VPN-loss detection window vs PRD’s “block immediately”; `SetNetwork(0)` unbind path must be unreachable in VPN-required mode; shell UID may sit outside the VPN — binding success must be proven by an egress probe through the datapath, not assumed from `android_setsocknetwork` returning 0. `UplinkMonitor`’s pause-on-change semantics are reusable for Standard mode only. |
-| §8 | Upstream observation | None (no `dumpsys tethering` parsing anywhere at HEAD). | `UpstreamInspector` text parsing + `SessionWatchdog`/`UpstreamTolerance` (1.4). | Text parsing is brittle (hint strings, interface regex `testtun\d+|wlan\d+|…`); timeouts are treated as unknown readings (good) but ABSENT is tolerated for 12 polls (~60 s) and a detached downstream forwards nothing — safe only while downstream is truly down. PRD §8: unknown/ambiguous/stale = failure. Net2Share watchdog must default-fail-closed and still cannot prevent bypass before detection — label best-effort unless a platform guard is proven. |
+| §8 | Upstream observation | None (no `dumpsys tethering` parsing anywhere at HEAD). | `UpstreamInspector` text parsing + `SessionWatchdog`/`UpstreamTolerance` (1.4). | Text parsing is brittle (hint strings, interface regex `testtun\d+|wlan\d+|…`); timeouts are treated as unknown readings (good) but ABSENT is tolerated for 12 polls (~60 s) and a detached downstream forwards nothing — safe only while downstream is truly down. PRD §8: unknown/ambiguous/stale = failure. HopBridge watchdog must default-fail-closed and still cannot prevent bypass before detection — label best-effort unless a platform guard is proven. |
 | §9 | Go datapath API | No `datapath/` module at HEAD or in working tree (an untracked `.github/workflows/datapath.yml` in the working tree references a future `datapath/core` layout — parent to reconcile ownership). | `Start(int,int)`, `SetNetwork(int64)`, `Stop()` (1.8). No `block(epoch)`, no `stats()`, no epoch parameter anywhere. | PRD §9 narrow JNI needs `start/block(epoch)/setRoute(epoch,handle)/stats()/stop()`. Minimal M4: keep Shizzi’s three signatures, add epoch-parameterised setRoute/block that (a) rejects handle 0 in VPN-required mode, (b) **retires TCP flows too** (track active conns; Shizzi retires UDP only), (c) fails dials while blocked. Thread-safety already modelled (`atomic.Uint64` binding, mapper lock discipline) — preserve it. |
 | §9 | TCP relay | n/a | `relay` closes both sides on first EOF; half-close omitted by design (forward.go lines 82–84). 512 half-open bound; 10 s dial timeout; upstream dialed before endpoint creation. | Fix half-close (propagate `CloseWrite` per direction, wait for both), add 1024 active-flow bound (PRD initial tunable), cancellable dial context, deadlines. Historical note: PRD §3 already flags this (“improve that behavior rather than copying it blindly”). |
 | §9 | UDP/DNS/QUIC | n/a (Standard mode has SOCKS5 UDP via `AndroidSocks5DatagramRoute` — different feature, must stay independent). | Endpoint-independent mapping per clientAddrPort, peer flows inside binding, 60 s idle, unroutable→port-unreachable, repin-on-change with 3 attempts. DNS is ordinary UDP (no special handling, no interception). | Mostly adoptable as-is. PRD §9/§10 additions: mapping key must include epoch (retire-on-change achieves this today via `retireAll` — keep, but make it explicit), 2048-mapping bound (Shizzi map is unbounded — add LRU/cap), stale-reply rejection (peer-keyed flows already do this), DNS over the selected route only (follows from binding; test UDP/TCP 53). |
@@ -395,7 +395,7 @@ are under `app/src/main/java/com/github/darel919/net2share/`.
 
 ## 3. (c) License inventory
 
-Net2Share itself is **AGPL-3.0-only** (`LICENSE`; `NOTICE` line 3: “Original
+HopBridge itself is **AGPL-3.0-only** (`LICENSE`; `NOTICE` line 3: “Original
 project source … licensed under the SPDX identifier AGPL-3.0-only”).
 Adapted Shizzi code keeps its MIT terms inside the AGPL distribution; the
 copyright and permission notices must be preserved. This baseline copied no
@@ -406,14 +406,14 @@ MIT permission text (`/tmp/opencode/shizzi/LICENSE` lines 1–21).
 | Component | Version (pinned source) | License | Evidence in checkout | What must be preserved |
 |---|---|---|---|---|
 | Shizzi (reference implementation) | `c22f24f577755fb5dd0414d2b4adc3199d5ef84d` | MIT | `/tmp/opencode/shizzi/LICENSE` lines 1–21 | Copyright (c) 2026 Carlos Santos + MIT text in `THIRD_PARTY_NOTICES.md`/`licenses/` for every file adapted from it; per-file attribution note recommended. |
-| gVisor (`gvisor.dev/gvisor`) | `v0.0.0-20260804180831-0f34e3556d62` (`datapath/go.mod` line 7; hashes `datapath/go.sum` lines 19–20) | Apache-2.0 (upstream; **not present in either checkout — parent must fetch and verify from the pinned module before vendoring**) | Module pin only; no LICENSE file in `/tmp/opencode/shizzi` or Net2Share. | Apache-2.0 text + NOTICE (if any) in third-party notices; mark “verify upstream” until fetched. Do not assert terms from memory in the release. |
+| gVisor (`gvisor.dev/gvisor`) | `v0.0.0-20260804180831-0f34e3556d62` (`datapath/go.mod` line 7; hashes `datapath/go.sum` lines 19–20) | Apache-2.0 (upstream; **not present in either checkout — parent must fetch and verify from the pinned module before vendoring**) | Module pin only; no LICENSE file in `/tmp/opencode/shizzi` or HopBridge. | Apache-2.0 text + NOTICE (if any) in third-party notices; mark “verify upstream” until fetched. Do not assert terms from memory in the release. |
 | `golang.org/x/mobile` (gomobile runtime) | indirect `v0.0.0-20260803200217-62cee1672c8e` (`datapath/go.mod` line 13) | BSD-3-Clause (upstream Go project; verify from module) | Pin only. Note: Shizzi CI installs gomobile `@latest` (see §4) — the *tool* version is unpinned there. | BSD-3 notice for redistributed runtime code (transitive via AAR). Parent to verify exact text from the pinned module. |
 | `golang.org/x/sys` | `v0.47.0` (`datapath/go.mod` line 6) | BSD-3-Clause (upstream Go project; verify) | Pin only. | As above. |
 | Other Go indirects (`google/btree`, `x/exp`, `x/mod`, `x/sync`, `x/time`, `x/tools`) | `datapath/go.mod` lines 10–18 | BSD-3-Clause family (verify each from modules) | Pins only. | Inventory via `go mod download` license sweep in CI (parent); most are build/test-only but gomobile may link parts of x/mobile/x/sys. |
 | Shizuku API + Provider (`dev.rikka.shizuku`) | `13.1.5` | MIT | Working tree: `licenses/MIT-Shizuku-API.txt`, `REUSE.toml` annotation (“Copyright (c) 2021 RikkaW”), `THIRD_PARTY_NOTICES.md` rows. HEAD: absent. | Keep the MIT text file and notices rows (already drafted in working tree — parent to confirm wording against upstream). |
 | HiddenApiBypass (`org.lsposed.hiddenapibypass`) | `4.3` (Shizzi `app/build.gradle.kts` line 157) | **Unverified in either checkout** — no LICENSE file present. Do not assume. | Dependency declaration only. | Parent must obtain the upstream license text before adding the dependency, or avoid the dependency entirely (see §5/M2 decision point). |
 | NDK `libandroid` (`android_setsocknetwork`, `datapath/bind.go`) | NDK `27.0.12077973` (build-time only) | Android NDK licence (not redistributed; linking only) | `bind.go` cgo `-landroid`. | Nothing to ship; toolchain pin only. |
-| Existing Net2Share deps (AGP, Kotlin, Compose, WorkManager, ZXing, JUnit…) | `gradle/libs.versions.toml` at HEAD | Apache-2.0 (JUnit EPL-1.0, test scope) | `THIRD_PARTY_NOTICES.md` (existing rows). | Unchanged; append Shizuku/gVisor/Shizzi rows, keep SBOM generation per PRD §13. |
+| Existing HopBridge deps (AGP, Kotlin, Compose, WorkManager, ZXing, JUnit…) | `gradle/libs.versions.toml` at HEAD | Apache-2.0 (JUnit EPL-1.0, test scope) | `THIRD_PARTY_NOTICES.md` (existing rows). | Unchanged; append Shizuku/gVisor/Shizzi rows, keep SBOM generation per PRD §13. |
 
 Explicit non-goals carried from PRD §3: VPNHotspot is a design reference
 only — verify its license before copying anything (this baseline did not);
@@ -428,18 +428,18 @@ do not import Shizzi’s APEX installer (`ApexInstaller.kt`,
 | gVisor | `v0.0.0-20260804180831-0f34e3556d62` (pseudo-version, 2026-08-04) | `datapath/go.mod` line 7; `datapath/go.sum` lines 19–20 |
 | `golang.org/x/sys` | `v0.47.0` | `datapath/go.mod` line 6 |
 | `golang.org/x/mobile` | `v0.0.0-20260803200217-62cee1672c8e` (indirect) | `datapath/go.mod` line 13 |
-| gomobile **tool** | **UNPINNED**: `go install golang.org/x/mobile/cmd/gomobile@latest && gomobile init` | `.github/workflows/build.yml` lines 51–56, `release.yml` lines 62–65; also the error string in `app/build.gradle.kts` lines 38–39. PRD §9/§13 require pinned (`@latest` is a reproducibility gap to fix in Net2Share, not copy). |
-| NDK | `27.0.12077973` | `build.yml` line 49, `release.yml` line 60 (`sdkmanager --install "ndk;27.0.12077973"`); comment ties it to AGP 8.7.3’s default. Net2Share uses AGP 9.4.1 — parent must re-derive/verify the correct NDK pin rather than blind-copying 27.0.12077973. |
-| Shizuku API/Provider (library) | `13.1.5` | Shizzi `app/build.gradle.kts` lines 154–155; Net2Share working tree `gradle/libs.versions.toml` (`shizuku = "13.1.5"`) |
+| gomobile **tool** | **UNPINNED**: `go install golang.org/x/mobile/cmd/gomobile@latest && gomobile init` | `.github/workflows/build.yml` lines 51–56, `release.yml` lines 62–65; also the error string in `app/build.gradle.kts` lines 38–39. PRD §9/§13 require pinned (`@latest` is a reproducibility gap to fix in HopBridge, not copy). |
+| NDK | `27.0.12077973` | `build.yml` line 49, `release.yml` line 60 (`sdkmanager --install "ndk;27.0.12077973"`); comment ties it to AGP 8.7.3’s default. HopBridge uses AGP 9.4.1 — parent must re-derive/verify the correct NDK pin rather than blind-copying 27.0.12077973. |
+| Shizuku API/Provider (library) | `13.1.5` | Shizzi `app/build.gradle.kts` lines 154–155; HopBridge working tree `gradle/libs.versions.toml` (`shizuku = "13.1.5"`) |
 | Shizuku app (runtime, on device) | `13.6.0+` required | Shizzi `README.md` line 17. Library 13.1.5 vs server 13.6.0+ mismatch is Shizzi’s own combination — verify the pair on device. |
 | HiddenApiBypass | `4.3` | Shizzi `app/build.gradle.kts` line 157 |
-| Shizzi Android config | compileSdk 35, minSdk 30, targetSdk 35, abiFilters `arm64-v8a` + `armeabi-v7a`, `aidl = true`, Java/Kotlin 17 | Shizzi `app/build.gradle.kts` lines 56–70, 108–121. Datapath built `-androidapi 24` (line 48) — below Net2Share minSdk 31; Net2Share should build with `-androidapi 31` (or keep 24 only if verified harmless). |
+| Shizzi Android config | compileSdk 35, minSdk 30, targetSdk 35, abiFilters `arm64-v8a` + `armeabi-v7a`, `aidl = true`, Java/Kotlin 17 | Shizzi `app/build.gradle.kts` lines 56–70, 108–121. Datapath built `-androidapi 24` (line 48) — below HopBridge minSdk 31; HopBridge should build with `-androidapi 31` (or keep 24 only if verified harmless). |
 | Shizzi datapath CI checks | host `go test ./...`; cross `go vet` for arm64 + arm (GOARM=7) with NDK clang `aarch64-linux-android24-clang` / `armv7a-linux-androideabi24-clang`, `CGO_ENABLED=1 GOOS=android` | `.github/workflows/build.yml` lines 61–78 |
-| Net2Share current pins | AGP `9.4.1`, Kotlin `2.5.0`, Compose BOM `2026.06.01`, Work `2.12.0`, ZXing `3.5.3`; compileSdk 36 (minor 1), minSdk 31, targetSdk 31; JDK 17 in release workflow; **no Go/NDK/gomobile anywhere at HEAD** | `gradle/libs.versions.toml`; `app/build.gradle.kts` lines 25–32; `.github/workflows/release.yml` |
+| HopBridge current pins | AGP `9.4.1`, Kotlin `2.5.0`, Compose BOM `2026.06.01`, Work `2.12.0`, ZXing `3.5.3`; compileSdk 36 (minor 1), minSdk 31, targetSdk 31; JDK 17 in release workflow; **no Go/NDK/gomobile anywhere at HEAD** | `gradle/libs.versions.toml`; `app/build.gradle.kts` lines 25–32; `.github/workflows/release.yml` |
 
 ## 5. (e) Recommended minimal file-level plan for M2/M3/M4
 
-Names follow PRD §5 (illustrative). “Adapt” = rewrite against Net2Share
+Names follow PRD §5 (illustrative). “Adapt” = rewrite against HopBridge
 style/licence with Shizzi behaviour as reference, preserving MIT attribution
 per section 3. Nothing below touches Standard-mode behaviour; the existing
 `LocalOnlyHotspotService` entry point and its FGS stay the single service
@@ -447,7 +447,7 @@ owner (coordinator extraction is M1, parent-owned).
 
 ### M2 — Shizuku lifecycle + typed UserService + read-only probe (no side effects)
 
-New files (package `com.github.darel919.net2share.enhanced`):
+New files (package `com.github.darel919.hopbridge.enhanced`):
 
 1. `enhanced/ShizukuGate.kt` — adapt Shizzi `ShizukuGate` (states
    NotInstalled/NotRunning/PermissionRequired/Ready(uid,isRoot)); **change**:
@@ -473,7 +473,7 @@ New files (package `com.github.darel919.net2share.enhanced`):
    ABI/module fingerprint (redacted identifiers). Output: typed verdict +
    error code (PRD §6). Disruptive checks (TUN create, downstream) are a
    separate consented M3 step.
-5. App-side glue: `Net2ShareApplication.kt` — register Shizuku
+5. App-side glue: `HopBridgeApplication.kt` — register Shizuku
    binder-received/dead + permission callbacks (working tree already touches
    this file — parent owns merging); hidden-API exemption decision:
    either (a) add HiddenApiBypass `4.3` with verified licence and the narrowest
@@ -571,13 +571,13 @@ with MIT attribution):
 4. `datapath/udp_mapper.go` / `udp_binding.go` — keep mapping/repin design;
    add the 2048-mapping cap (LRU or reject-new), make epoch part of the
    binding identity explicitly.
-5. `datapath/policy.go` (**new**) — Go port of Net2Share
+5. `datapath/policy.go` (**new**) — Go port of HopBridge
    `proxy/DestinationAddressPolicy.kt` (exact ranges incl. mapped-v6),
    applied to TCP and UDP destinations before dialling.
 6. `datapath/ping.go` — keep IPv4 echo forwarder limits; decide IPv6 echo
    explicitly (implement or document unsupported).
 7. Build wiring: `gomobileBind` Gradle task adapted from Shizzi
-   `app/build.gradle.kts` lines 20–52 with `-androidapi 31` (Net2Share
+   `app/build.gradle.kts` lines 20–52 with `-androidapi 31` (HopBridge
    minSdk), targets `android/arm64,android/arm`, output AAR consumed via
    `implementation(files(...))`, `preBuild` dependency — parent owns the
    `app/build.gradle.kts` edit and the NDK pin re-derivation for AGP 9.4.1.
@@ -612,7 +612,7 @@ from enhanced to direct internet or to ordinary Android hotspot.
    is ~10 s; upstream drift detection is 5 s polls over `dumpsys` text. None
    of this prevents packets bypassing the TUN before detection (PRD §8).
    Strict (“leak-proof”) labelling is not supported by this evidence.
-3. **API 31/32 reality**: Net2Share minSdk 31 sits exactly where
+3. **API 31/32 reality**: HopBridge minSdk 31 sits exactly where
    `setPreferTestNetworks` is usually absent (module-dependent on 32, absent
    on 31 stock per Shizzi’s compatibility doc). Expect most API 31/32 devices
    to be Standard-only; that is a correct outcome, not a bug.
@@ -623,7 +623,7 @@ from enhanced to direct internet or to ordinary Android hotspot.
 5. **HiddenApiBypass scope/licence** (M2 decision, 1.7/3): app-process
    exemption `"Landroid/net/", "L"` is broad; dependency licence unverified.
    Shell-process-only resolution may avoid the dependency entirely.
-6. **gomobile `@latest`** in Shizzi CI/build strings: pin it in Net2Share
+6. **gomobile `@latest`** in Shizzi CI/build strings: pin it in HopBridge
    (PRD §9/§13) and re-derive the NDK pin for AGP 9.4.1 instead of copying
    `27.0.12077973` (tied to AGP 8.7.3).
 7. **Shell UID vs VPN inclusion**: `android_setsocknetwork` success does not

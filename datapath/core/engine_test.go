@@ -7,7 +7,7 @@ import (
 	"net/netip"
 	"testing"
 
-	"github.com/darel919/net2share/datapath/core"
+	"github.com/darel919/HopBridge/datapath/core"
 )
 
 func TestEnginePendingBound(t *testing.T) {
